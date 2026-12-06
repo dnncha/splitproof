@@ -5,6 +5,7 @@
 [![CI](https://github.com/dnncha/splitproof/actions/workflows/test.yml/badge.svg)](https://github.com/dnncha/splitproof/actions/workflows/test.yml)
 [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 [![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue.svg)](pyproject.toml)
+[![M8ven Score](https://m8ven.ai/badge/mcp/dnncha-splitproof-2kzzfn?v=767648afc92bdbf758dd0b48ecc8ae35)](https://m8ven.ai/mcp/dnncha-splitproof-2kzzfn?s=readme)
 
 Build, audit, and re-verify leakage-free train/test splits for biological and chemical datasets, with a JSON certificate anyone can recompute from scratch. Built for ML researchers in computational biology and chemistry, benchmark maintainers, and coding agents.
 
