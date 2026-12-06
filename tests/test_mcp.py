@@ -222,7 +222,7 @@ def test_no_message_kills_the_server_and_only_requests_are_answered(tmp_path, mo
             assert error.get("code") != "UNEXPECTED", error
 
 
-ACCESSORS = {"_required", "_number", "_flag", "_optional_text"}
+ACCESSORS = {"_required", "_number", "_flag", "_optional_text", "_optional_max_drop"}
 
 
 def _raw_argument_reads(source: str):

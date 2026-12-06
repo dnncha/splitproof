@@ -85,7 +85,7 @@ Never call `kmer_jaccard` "sequence identity". On 20,429 reviewed human proteins
 
 ## Failure codes and how to recover
 
-- `GIANT_UNIT`: one connected component exceeds a fold's target size plus `--tolerance`. Do not silently raise the threshold to force a pass without telling the user; raising the threshold accepts more leakage. Call `splitproof_units`, report `largest_unit_fraction`, and ask whether to switch to `scheme.kind: leave-unit-out`, adjust `--tolerance`, or change the threshold explicitly.
+- `GIANT_UNIT`: one connected component exceeds a fold's target size plus `--tolerance`. Do not silently raise the threshold to force a pass without telling the user; raising the threshold accepts more leakage. Call `splitproof_units`, report `largest_unit_fraction`, and ask whether to opt in to bridge-entity dropping (`--max-drop 0.05` or `max_drop` in MCP/policy), switch to `scheme.kind: leave-unit-out`, adjust `--tolerance`, or change the threshold explicitly.
 - `SPLIT_INFEASIBLE`: fewer independent units than folds, or constraints leave a fold empty. Inspect `splitproof_units` and adjust the scheme or fold count.
 - `BACKEND_UNAVAILABLE`: usually `identity` requested without `mmseqs` on PATH, or a chemistry metric requested without `splitproof[chem]`. Install the dependency or switch metrics explicitly (and never relabel `kmer_jaccard` as `identity`).
 - `CONSTRAINT_VACUOUS`: zero rows have a usable value for a declared similarity, group, or date key. Fix the column name or data; splitproof refuses to certify an unbinding constraint as clean.
@@ -125,10 +125,7 @@ args = ["mcp"]
 
 ## Scope and limits
 
-`splitproof` is evaluation infrastructure for proteins, nucleic acids, small molecules, cells, and clinical/patient cohorts. It measures and constrains splits; it hosts no optimisation loop or screening oracle.
+`splitproof` is evaluation infrastructure for proteins, nucleic acids, small molecules, interaction pairs (2D bipartite cold-axis / double-cold splits), cells, and clinical/patient cohorts. It supports CLI, stdio MCP, and an in-memory Python DataFrame / `SplitproofCV` API, plus opt-in `--max-drop` bridge dropping. It measures and constrains splits; it hosts no optimisation loop or screening oracle.
 
-Not yet implemented in 0.1.0 (do not promise or claim these):
+Not yet implemented (do not promise or claim):
 - 3D structural similarity (Foldseek or binding-pocket similarity)
-- 2D or bipartite interaction splits (cold-ligand / cold-target / double-cold for drug-target, PPI, or TCR-pMHC)
-- In-memory pandas/Polars/AnnData DataFrame API (use CSV, TSV, FASTA, or Parquet files)
-- Opt-in bridge-entity dropping (`--max-drop`) to break giant single-linkage components

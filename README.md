@@ -296,16 +296,82 @@ Reads CSV, TSV, FASTA, and Parquet (`splitproof[parquet]`). Only empty or whites
 - `ring_systems` groups molecules by their canonical set of ring systems (element and aromaticity, stereochemistry stripped) rather than Bemis-Murcko scaffolds, because linkers are excluded (grouping more widely, the safe direction for a split) and RDKit 2026.09's `MurckoDecompose` raises on every input.
 - Numeric labels are stratified by quantile bucket; high-cardinality non-numeric columns are reported as unstratified rather than treated as thousands of classes.
 
+## Python DataFrame API & scikit-learn integration
+
+Split, audit, and verify directly on pandas, Polars, PyArrow, AnnData (`.obs`), HuggingFace Datasets, columnar dicts, or lists of dicts without writing intermediate CSV or YAML files:
+
+```python
+import splitproof
+
+outcome = splitproof.split(
+    df,
+    id="accession",
+    similarity={"sequence": {"column": "seq", "kind": "protein"}},
+    groups=["donor_id"],
+    label="activity",
+    constraints=[
+        {"kind": "similarity", "key": "sequence", "metric": "kmer_jaccard", "threshold": 0.3},
+        {"kind": "disjoint", "key": "donor_id"},
+    ],
+    fractions={"train": 0.8, "test": 0.2},
+    max_drop=0.05,
+    seed=7,
+)
+train_idx, test_idx = outcome.indices("train"), outcome.indices("test")
+outcome.save("split.csv", "splitproof.cert.json", report_path="report.md")
+verified = splitproof.verify(outcome.certificate, data=df, folds=outcome.fold_of_id)
+```
+
+For scikit-learn cross-validation (`cross_val_score`, `GridSearchCV`), use `splitproof.SplitproofCV(policy)`:
+
+```python
+cv = splitproof.SplitproofCV(policy)
+for train_idx, test_idx in cv.split(df):
+    ...
+```
+
+## Breaking giant homology components (`--max-drop`)
+
+Single-linkage clustering on real protein or medicinal-chemistry datasets can chain into one oversized component (`GIANT_UNIT`). Pass `--max-drop 0.05` (or an integer count like `--max-drop 20`, or set `max_drop` in the policy) to opt in to dropping minimal bridge entities:
+
+- Uses iterative Tarjan articulation-point detection (choosing the cut-vertex that minimises the largest resulting component) with deterministic highest-degree fallback.
+- Preserves the **zero cross-fold leakage guarantee** across all kept entities.
+- Records every dropped entity (`__dropped__`) in the split and enforces the declared `max_drop` budget during `splitproof verify`.
+
+## 2D / bipartite interaction splits (`scheme.kind: bipartite`)
+
+For drug-target interaction (DTI), binding affinity, TCR-pMHC, antibody-antigen, or PPI datasets, naive union-find over both columns collapses the graph into one component. Use `scheme.kind: bipartite` to partition each axis independently into `train`, `cold_<axis0>`, `cold_<axis1>`, and `double_cold`:
+
+```yaml
+scheme:
+  kind: bipartite
+  axes:
+    ligand: { keys: [molecule], test_fraction: 0.2 }
+    target: { keys: [protein], test_fraction: 0.2 }
+```
+
+`splitproof` verifies zero leakage across the cold boundary of each axis independently (`{train, cold_target}` vs `{cold_ligand, double_cold}` for ligands; `{train, cold_ligand}` vs `{cold_target, double_cold}` for targets).
+
+## CI / GitHub Action
+
+Verify certificates or audit splits in GitHub Actions with [`action.yml`](action.yml):
+
+```yaml
+- uses: dnncha/splitproof@main
+  with:
+    mode: verify
+    cert: splitproof.cert.json
+    split: split.csv
+    require-exact: true
+```
+
 ## Scope and current limits
 
-`splitproof` is evaluation infrastructure for proteins, nucleic acids, small molecules, cells, donors/patients, and temporal splits. It hosts no optimisation loop or screening oracle.
+`splitproof` is evaluation infrastructure for proteins, nucleic acids, small molecules, interaction pairs, cells, donors/patients, and temporal splits. It hosts no optimisation loop or screening oracle.
 
-Not yet implemented in `0.1.0` (tracked in [NET.md](NET.md)):
+Not yet implemented (tracked in [NET.md](NET.md)):
 
 - 3D structural similarity (Foldseek or pocket similarity)
-- 2D or bipartite splits (cold-ligand, cold-target, or double-cold interaction splits)
-- In-memory pandas/Polars/AnnData DataFrame API
-- Opt-in bridge-entity dropping (`--max-drop`) for breaking giant single-linkage components
 
 ## Status, citation, and license
 

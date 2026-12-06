@@ -6,6 +6,26 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 Policy schema (`splitproof: 1`) and certificate schema (`schema: 1`) are versioned
 and may evolve before `1.0.0`.
 
+## [Unreleased]
+
+### Added
+
+- Opt-in bridge-entity dropping (`max_drop` in policy, `--max-drop` on `splitproof split`,
+  and `max_drop` in `splitproof_split` MCP) using iterative Tarjan articulation-point
+  detection with deterministic highest-degree fallback to break `GIANT_UNIT` components
+  while preserving zero-crossing guarantees and drop-budget verification.
+- In-memory Python DataFrame API (`splitproof.from_table`, `splitproof.split`, `data=` and
+  `folds=` on `make_split`/`audit`/`verify`, `Outcome` helpers) supporting pandas, Polars,
+  PyArrow, AnnData `.obs`, HuggingFace Datasets, columnar dicts, and record lists with zero
+  new required dependencies, plus scikit-learn compatible `splitproof.SplitproofCV`.
+- 2D / bipartite interaction splits (`scheme.kind: bipartite`) partitioning two independent
+  axes into `train`, `cold_<axis0>`, `cold_<axis1>`, and `double_cold` with per-axis
+  zero-leakage verification and cold-axis nearest-neighbour diagnostics.
+- `balanced_accuracy` and exact Mann-Whitney U `roc_auc` (for binary labels) in
+  `nearest_neighbour_baseline` diagnostics and reports.
+- Reusable composite GitHub Action (`action.yml`) for `splitproof verify` and `splitproof audit`
+  in CI with Markdown step summaries.
+
 ## [0.1.0] - 2026-11-24
 
 Initial public release.

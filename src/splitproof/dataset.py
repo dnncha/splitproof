@@ -84,6 +84,8 @@ def _normalise(value: Any) -> Optional[str]:
     """
     if value is None:
         return None
+    if type(value).__name__ in {"NAType", "NaTType"}:
+        return None
     if isinstance(value, float) and value != value:
         return None
     text = str(value).strip()
@@ -221,6 +223,94 @@ def load_fasta(path: Path, id_column: str, sequence_column: str = "sequence") ->
     if not records:
         raise DataError(f"{path} contains no FASTA records")
     return _from_records(records, [id_column, sequence_column], id_column, Path(path))
+
+
+def from_table(table: Any, id_column: str) -> Dataset:
+    """Load an in-memory DataFrame, Arrow table, AnnData, columnar dict, or record list.
+
+    Uses duck-typing so pandas, Polars, PyArrow, AnnData, and HuggingFace Datasets
+    work without adding any required dependency to splitproof.
+    """
+    if isinstance(table, Dataset):
+        if id_column not in table.columns:
+            raise DataError(
+                f"id column '{id_column}' is not in the dataset",
+                remedy="Set dataset.id to one of the available columns.",
+                details={"id": id_column, "available": sorted(table.columns)},
+            )
+        return table
+    source = Path("<in-memory>")
+    if hasattr(table, "obs") and hasattr(table.obs, "columns"):
+        table = table.obs
+    if hasattr(table, "to_pylist") and hasattr(table, "column_names"):
+        fieldnames = [str(name).strip() for name in table.column_names]
+        _refuse_repeated_columns(fieldnames, source)
+        return _from_records(table.to_pylist(), fieldnames, id_column, None)
+    if hasattr(table, "to_dicts") and hasattr(table, "columns"):
+        fieldnames = [str(name).strip() for name in table.columns]
+        _refuse_repeated_columns(fieldnames, source)
+        return _from_records(table.to_dicts(), fieldnames, id_column, None)
+    if hasattr(table, "to_dict") and hasattr(table, "columns"):
+        raw_columns = list(table.columns)
+        fieldnames = [str(name).strip() for name in raw_columns]
+        _refuse_repeated_columns(fieldnames, source)
+        raw_records = table.to_dict(orient="records")
+        if raw_columns != fieldnames:
+            records = [
+                {field: row[orig] for orig, field in zip(raw_columns, fieldnames, strict=True)}
+                for row in raw_records
+            ]
+        else:
+            records = raw_records
+        return _from_records(records, fieldnames, id_column, None)
+    if hasattr(table, "column_names") and hasattr(table, "__iter__"):
+        fieldnames = [str(name).strip() for name in table.column_names]
+        _refuse_repeated_columns(fieldnames, source)
+        records = [dict(row) for row in table]
+        return _from_records(records, fieldnames, id_column, None)
+    if isinstance(table, dict):
+        fieldnames = [str(name).strip() for name in table]
+        _refuse_repeated_columns(fieldnames, source)
+        if not fieldnames:
+            raise DataError("the dataset has no columns", remedy="Pass a non-empty table.")
+        col_values = [list(values) for values in table.values()]
+        lengths = {len(col) for col in col_values}
+        if len(lengths) > 1:
+            raise DataError(
+                "columns in the mapping have different lengths",
+                remedy="Every column in a columnar dict must have the same number of rows.",
+                details={"lengths": {name: len(col) for name, col in zip(fieldnames, col_values, strict=True)}},
+            )
+        row_count = next(iter(lengths))
+        records = [
+            {name: col_values[col_idx][row_idx] for col_idx, name in enumerate(fieldnames)}
+            for row_idx in range(row_count)
+        ]
+        return _from_records(records, fieldnames, id_column, None)
+    if isinstance(table, Sequence) and not isinstance(table, (str, bytes)):
+        records = []
+        fieldnames = []
+        seen_fields: set[str] = set()
+        for item in table:
+            if not isinstance(item, dict):
+                raise DataError(
+                    f"expected a sequence of row dicts, got {type(item).__name__}",
+                    remedy="Pass a DataFrame, a dict of columns, or a list of dicts.",
+                )
+            records.append(item)
+            for key in item:
+                name = str(key).strip()
+                if name not in seen_fields:
+                    seen_fields.add(name)
+                    fieldnames.append(name)
+        return _from_records(records, fieldnames, id_column, None)
+    raise DataError(
+        f"unsupported in-memory data type: {type(table).__name__}",
+        remedy=(
+            "Pass a pandas/Polars DataFrame, PyArrow Table, AnnData, HuggingFace Dataset, "
+            "dict of columns, list of dicts, or splitproof.Dataset."
+        ),
+    )
 
 
 def load(path: Path, id_column: str) -> Dataset:

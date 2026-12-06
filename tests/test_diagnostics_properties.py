@@ -60,6 +60,37 @@ def test_categorical_baseline_counts_exact_matches():
     neighbours = {0: SimpleNamespace(index=4), 1: SimpleNamespace(index=5), 2: SimpleNamespace(index=6), 3: SimpleNamespace(index=7)}
     result = _nn_baseline(neighbours, labels, "categorical", [0, 1, 2, 3])
     assert (result["compared"], result["metric"], result["value"]) == (3, "accuracy", round(2 / 3, 6))
+    assert result["balanced_accuracy"] == round((0.5 + 1.0) / 2, 6)
+    assert "roc_auc" not in result
+
+
+def test_binary_baseline_reports_balanced_accuracy_and_roc_auc():
+    labels = ["1", "1", "0", "0", "0", "0", "1", "0"]
+    neighbours = {
+        0: SimpleNamespace(index=6, similarity=0.9),
+        1: SimpleNamespace(index=6, similarity=0.8),
+        2: SimpleNamespace(index=7, similarity=0.9),
+        3: SimpleNamespace(index=7, similarity=0.8),
+        4: SimpleNamespace(index=7, similarity=0.7),
+        5: SimpleNamespace(index=7, similarity=0.6),
+    }
+    result = _nn_baseline(neighbours, labels, "categorical", [0, 1, 2, 3, 4, 5])
+    assert result["value"] == 1.0
+    assert result["balanced_accuracy"] == 1.0
+    assert result["roc_auc"] == 1.0
+
+    imbalanced_neighbours = {
+        0: SimpleNamespace(index=7, similarity=0.9),
+        1: SimpleNamespace(index=7, similarity=0.8),
+        2: SimpleNamespace(index=7, similarity=0.9),
+        3: SimpleNamespace(index=7, similarity=0.8),
+        4: SimpleNamespace(index=7, similarity=0.7),
+        5: SimpleNamespace(index=7, similarity=0.6),
+    }
+    imbalanced = _nn_baseline(imbalanced_neighbours, labels, "categorical", [0, 1, 2, 3, 4, 5])
+    assert imbalanced["value"] == round(4 / 6, 6)
+    assert imbalanced["balanced_accuracy"] == 0.5
+    assert imbalanced["roc_auc"] < 0.5
 
 
 def test_cross_validation_only_builds_the_current_target_pool(monkeypatch):

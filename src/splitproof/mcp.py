@@ -73,6 +73,7 @@ TOOLS: List[Dict[str, Any]] = [
             "cert": _prop("string", "Output path for the certificate JSON inside the working directory (default: splitproof.cert.json)."),
             "report": _prop("string", "Optional output path for a Markdown report inside the working directory."),
             "tolerance": _prop("number", "How far the largest unit may exceed a fold's target size before failing with GIANT_UNIT (default: 0.1)."),
+            "max_drop": _prop("number", "Optional opt-in bridge-entity drop budget to break GIANT_UNIT: integer count (>= 0) or fraction in (0, 1)."),
             "require_exact": _prop("boolean", "Fail (ok=false) unless every constraint status is 'satisfied' rather than 'satisfied_unproven'."),
             "skip_neighbours": _prop("boolean", "Skip nearest-neighbour similarity and 1-NN baseline diagnostics for faster runs."),
         },
@@ -210,6 +211,15 @@ def _number(arguments: Dict[str, Any], name: str, default: float) -> float:
     return float(value)
 
 
+def _optional_max_drop(arguments: Dict[str, Any], name: str) -> Optional[int | float]:
+    value = arguments.get(name)
+    if value is None:
+        return None
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or value != value:
+        raise ArgumentsInvalid(f"argument '{name}' must be a number", details={"argument": name, "value": str(value)})
+    return value
+
+
 def _flag(arguments: Dict[str, Any], name: str) -> bool:
     value = arguments.get(name, False)
     if not isinstance(value, bool):
@@ -238,6 +248,9 @@ def _do_init(arguments: Dict[str, Any]) -> Dict[str, Any]:
 
 def _do_split(arguments: Dict[str, Any]) -> Dict[str, Any]:
     policy = Policy.load(Path(_required(arguments, "policy")))
+    raw_max_drop = _optional_max_drop(arguments, "max_drop")
+    if raw_max_drop is not None:
+        policy = policy.with_max_drop(raw_max_drop)
     outcome = api.make_split(
         policy,
         data_path=_optional_path(arguments, "data"),

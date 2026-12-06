@@ -218,6 +218,7 @@ def build(
     merge_counts: Dict[str, int] = {}
     similarity: Dict[str, SimilarityResult] = {}
 
+    bipartite = policy.scheme.kind == "bipartite"
     for constraint in policy.similarity_constraints:
         key = policy.dataset.similarity[constraint.key]
         values = data.column(key.column)
@@ -255,17 +256,18 @@ def build(
             )
         similarity[identifier] = result
         merged = 0
+        target_union = UnionFind(size) if bipartite else union
         if result.groups is not None:
             anchors: Dict[str, int] = {}
             for index, label in enumerate(result.groups):
                 if label is None:
                     continue
                 anchor = anchors.setdefault(label, index)
-                if anchor != index and union.union(anchor, index):
+                if anchor != index and target_union.union(anchor, index):
                     merged += 1
         else:
             for left, right in result.pairs.edges():
-                if union.union(left, right):
+                if target_union.union(left, right):
                     merged += 1
         merge_counts[identifier] = merged
 
@@ -280,11 +282,12 @@ def build(
             )
         buckets: Dict[str, int] = {}
         merged = 0
+        target_union = UnionFind(size) if bipartite else union
         for i, value in enumerate(values):
             if value is None:
                 continue
             anchor = buckets.setdefault(value, i)
-            if anchor != i and union.union(anchor, i):
+            if anchor != i and target_union.union(anchor, i):
                 merged += 1
         merge_counts[f"disjoint:{disjoint.key}"] = merged
 
@@ -382,6 +385,293 @@ def _temporal_pins(
             elif before:
                 pins[root] = constraint.before
     return pins, spanning, dropped
+
+
+def _rebuild_units(
+    policy: Policy,
+    data: Dataset,
+    similarity: Dict[str, SimilarityResult],
+    dropped: set[int],
+    *,
+    merge_counts: Dict[str, int],
+) -> UnitGraph:
+    size = len(data)
+    union = UnionFind(size)
+    if policy.scheme.kind != "bipartite":
+        for result in similarity.values():
+            if result.groups is not None:
+                anchors: Dict[str, int] = {}
+                for index, label in enumerate(result.groups):
+                    if label is None or index in dropped:
+                        continue
+                    anchor = anchors.setdefault(label, index)
+                    if anchor != index:
+                        union.union(anchor, index)
+            else:
+                for left, right in result.pairs.edges():
+                    if left not in dropped and right not in dropped:
+                        union.union(left, right)
+        for disjoint in policy.disjoint_constraints:
+            values = data.column(disjoint.key)
+            buckets: Dict[str, int] = {}
+            for i, value in enumerate(values):
+                if value is None or i in dropped:
+                    continue
+                anchor = buckets.setdefault(value, i)
+                if anchor != i:
+                    union.union(anchor, i)
+    groups: Dict[int, List[int]] = {}
+    for i in range(size):
+        if i not in dropped:
+            groups.setdefault(union.find(i), []).append(i)
+    label_values, stratify_note = label_classes(policy, data)
+    pins, spanning, temporal_dropped = _temporal_pins(policy, data, groups)
+    all_dropped = dropped | temporal_dropped
+    units: List[Unit] = []
+    for root in sorted(groups):
+        members = groups[root]
+        if all(member in all_dropped for member in members):
+            continue
+        kept = [member for member in members if member not in all_dropped]
+        counts: Dict[str, int] = {}
+        if label_values is not None:
+            for member in kept:
+                bucket = label_values[member] if label_values[member] is not None else MISSING_CLASS
+                counts[bucket] = counts.get(bucket, 0) + 1
+        units.append(
+            Unit(
+                key=root,
+                members=kept,
+                signature=_signature(data, kept),
+                label_counts=counts,
+                pinned=pins.get(root),
+            )
+        )
+    return UnitGraph(
+        units=units,
+        similarity=similarity,
+        merge_counts=dict(merge_counts),
+        dropped=sorted(all_dropped),
+        spanning_units=spanning,
+        stratify=stratify_note,
+    )
+
+
+def build_axis(
+    policy: Policy,
+    data: Dataset,
+    graph: UnitGraph,
+    axis_policy: Policy,
+    *,
+    dropped: Sequence[int] = (),
+) -> UnitGraph:
+    """Build a single-axis UnitGraph for a bipartite axis, reusing precomputed similarity."""
+    axis_similarity: Dict[str, SimilarityResult] = {}
+    axis_merges: Dict[str, int] = {}
+    for constraint in axis_policy.similarity_constraints:
+        identifier = _constraint_id(constraint)
+        if identifier in graph.similarity:
+            axis_similarity[identifier] = graph.similarity[identifier]
+        if identifier in graph.merge_counts:
+            axis_merges[identifier] = graph.merge_counts[identifier]
+    for disjoint in axis_policy.disjoint_constraints:
+        key = f"disjoint:{disjoint.key}"
+        if key in graph.merge_counts:
+            axis_merges[key] = graph.merge_counts[key]
+    return _rebuild_units(
+        axis_policy,
+        data,
+        axis_similarity,
+        set(dropped),
+        merge_counts=axis_merges,
+    )
+
+
+def with_dropped(policy: Policy, data: Dataset, graph: UnitGraph, dropped: Sequence[int]) -> UnitGraph:
+    return _rebuild_units(
+        policy,
+        data,
+        graph.similarity,
+        set(dropped),
+        merge_counts=graph.merge_counts,
+    )
+
+
+def _component_adjacency(
+    members: set[int],
+    policy: Policy,
+    data: Dataset,
+    similarity: Dict[str, SimilarityResult],
+) -> Tuple[Dict[int, List[int]], Dict[int, int]]:
+    adj: Dict[int, List[int]] = {node: [] for node in members}
+    entity_degree: Dict[int, int] = {node: 0 for node in members}
+    virtual_id = -1
+    for result in similarity.values():
+        if result.groups is not None:
+            buckets: Dict[str, List[int]] = {}
+            for node in members:
+                label = result.groups[node]
+                if label is not None:
+                    buckets.setdefault(label, []).append(node)
+            for group_nodes in buckets.values():
+                if len(group_nodes) < 2:
+                    continue
+                hub = virtual_id
+                virtual_id -= 1
+                adj[hub] = list(group_nodes)
+                for node in group_nodes:
+                    adj[node].append(hub)
+                    entity_degree[node] += len(group_nodes) - 1
+        else:
+            for left, right in result.pairs.edges():
+                if left in members and right in members:
+                    adj[left].append(right)
+                    adj[right].append(left)
+                    entity_degree[left] += 1
+                    entity_degree[right] += 1
+    for disjoint in policy.disjoint_constraints:
+        values = data.column(disjoint.key)
+        buckets = {}
+        for node in members:
+            label = values[node]
+            if label is not None:
+                buckets.setdefault(label, []).append(node)
+        for group_nodes in buckets.values():
+            if len(group_nodes) < 2:
+                continue
+            hub = virtual_id
+            virtual_id -= 1
+            adj[hub] = list(group_nodes)
+            for node in group_nodes:
+                adj[node].append(hub)
+                entity_degree[node] += len(group_nodes) - 1
+    return adj, entity_degree
+
+
+def _choose_bridge(
+    members: Sequence[int],
+    policy: Policy,
+    data: Dataset,
+    similarity: Dict[str, SimilarityResult],
+) -> int:
+    """Pick the single entity whose removal best breaks an oversized component.
+
+    Uses iterative Tarjan articulation-point detection over the constraint factor
+    graph (virtual hubs for equivalence/disjoint groups avoid materialising cliques).
+    If cut-vertices exist, picks the one minimising the largest resulting component;
+    otherwise falls back to highest degree, always breaking ties by entity id.
+    """
+    member_set = set(members)
+    adj, entity_degree = _component_adjacency(member_set, policy, data, similarity)
+    total_entities = len(member_set)
+    start = min(member_set, key=lambda node: data.ids[node])
+
+    disc: Dict[int, int] = {}
+    low: Dict[int, int] = {}
+    parent: Dict[int, Optional[int]] = {start: None}
+    subtree: Dict[int, int] = {}
+    separated: Dict[int, List[int]] = {}
+    timer = 0
+
+    disc[start] = low[start] = timer
+    timer += 1
+    subtree[start] = 1 if start >= 0 else 0
+    stack: List[Tuple[int, int]] = [(start, 0)]
+
+    while stack:
+        node, edge_index = stack[-1]
+        neighbours = adj[node]
+        if edge_index < len(neighbours):
+            stack[-1] = (node, edge_index + 1)
+            nxt = neighbours[edge_index]
+            if nxt not in disc:
+                parent[nxt] = node
+                disc[nxt] = low[nxt] = timer
+                timer += 1
+                subtree[nxt] = 1 if nxt >= 0 else 0
+                stack.append((nxt, 0))
+            elif nxt != parent[node]:
+                if disc[nxt] < low[node]:
+                    low[node] = disc[nxt]
+        else:
+            stack.pop()
+            par = parent[node]
+            if par is not None:
+                subtree[par] += subtree[node]
+                if low[node] < low[par]:
+                    low[par] = low[node]
+                if low[node] >= disc[par]:
+                    separated.setdefault(par, []).append(subtree[node])
+
+    best_cut: Optional[Tuple[int, int, str, int]] = None
+    for node in member_set:
+        if node not in disc:
+            continue
+        parts = list(separated.get(node, ()))
+        if node == start:
+            if len(parts) < 2:
+                continue
+            largest_after = max(parts)
+        else:
+            if not parts:
+                continue
+            remainder = total_entities - 1 - sum(parts)
+            largest_after = max(remainder, *parts)
+        score = (largest_after, -entity_degree[node], data.ids[node], node)
+        if best_cut is None or score < best_cut:
+            best_cut = score
+    if best_cut is not None:
+        return best_cut[3]
+    return min(member_set, key=lambda node: (-entity_degree[node], data.ids[node]))
+
+
+def _capacity(policy: Policy, assignable: int, tolerance: float) -> float:
+    from .assign import _targets
+
+    fold_names = policy.scheme.fold_names
+    targets = _targets(policy, assignable, fold_names)
+    return max(targets[name] * (1.0 + tolerance) for name in fold_names)
+
+
+def drop_bridges(
+    policy: Policy,
+    data: Dataset,
+    graph: UnitGraph,
+    *,
+    tolerance: float = 0.1,
+) -> UnitGraph:
+    """Iteratively drop minimal bridge entities until floating units fit fold capacity.
+
+    Never drops more than policy.drop_budget(len(data)) entities. If every floating
+    unit already fits, returns the graph unchanged.
+    """
+    budget = policy.drop_budget(len(data))
+    if budget <= 0 or policy.scheme.kind not in {"holdout", "kfold"}:
+        return graph
+
+    dropped = set(graph.dropped)
+    bridge_count = 0
+    current = graph
+    while bridge_count < budget:
+        floating = [unit for unit in current.units if not unit.pinned]
+        if not floating:
+            break
+        assignable = sum(unit.size for unit in current.units)
+        capacity = _capacity(policy, assignable, tolerance)
+        offender = max(floating, key=lambda unit: (unit.size, unit.signature))
+        if offender.size <= capacity:
+            break
+        victim = _choose_bridge(offender.members, policy, data, current.similarity)
+        dropped.add(victim)
+        bridge_count += 1
+        current = _rebuild_units(
+            policy,
+            data,
+            current.similarity,
+            dropped,
+            merge_counts=current.merge_counts,
+        )
+    return current
 
 
 def dates_available(policy: Policy, data: Dataset) -> Dict[str, List[Optional[_dt.date]]]:

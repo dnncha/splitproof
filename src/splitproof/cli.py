@@ -12,6 +12,7 @@ from .errors import DataError, FileProblem, InfeasibleSplit, SplitproofError, Un
 from .evaluate import SATISFIED_UNPROVEN, VIOLATED
 from .isodate import calendar_day
 from .policy import Policy
+from .sim import DEFAULT_MAX_PAIRS
 
 EXIT_OK = 0
 EXIT_VIOLATED = 1
@@ -154,6 +155,14 @@ def build_parser() -> argparse.ArgumentParser:
             "GIANT_UNIT (default: %(default)s); final fold drift is always reported"
         ),
     )
+    split.add_argument(
+        "--max-drop",
+        default=None,
+        help=(
+            "opt-in budget of bridge entities to drop to break a GIANT_UNIT while preserving "
+            "zero-crossing guarantees: a whole-number count (e.g. 20) or fraction in (0, 1) (e.g. 0.05)"
+        ),
+    )
     split.set_defaults(handler=_cmd_split)
 
     audit = subparsers.add_parser(
@@ -232,9 +241,9 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def _pair_budget(args: argparse.Namespace) -> Dict[str, int]:
+def _pair_budget(args: argparse.Namespace) -> int:
     value = getattr(args, "max_pairs", None)
-    return {} if value is None else {"max_pairs": value}
+    return DEFAULT_MAX_PAIRS if value is None else int(value)
 
 
 def _overrides(values: Sequence[str]) -> Dict[str, str]:
@@ -252,12 +261,14 @@ def _overrides(values: Sequence[str]) -> Dict[str, str]:
 
 def _cmd_split(args: argparse.Namespace) -> int:
     policy = Policy.load(args.policy)
+    if args.max_drop is not None:
+        policy = policy.with_max_drop(args.max_drop)
     outcome = api.make_split(
         policy,
         data_path=args.data,
         tolerance=args.tolerance,
         exact_max_n=args.exact_max_n,
-        **_pair_budget(args),
+        max_pairs=_pair_budget(args),
         skip_neighbours=args.no_neighbours,
         backend_overrides=_overrides(args.backend),
     )
@@ -288,7 +299,7 @@ def _cmd_audit(args: argparse.Namespace) -> int:
         split_column=args.split_column,
         split_path=args.split,
         exact_max_n=args.exact_max_n,
-        **_pair_budget(args),
+        max_pairs=_pair_budget(args),
         skip_neighbours=args.no_neighbours,
         backend_overrides=_overrides(args.backend),
     )
@@ -316,7 +327,7 @@ def _cmd_verify(args: argparse.Namespace) -> int:
         split_column=args.split_column,
         exact_max_n=args.exact_max_n,
         skip_neighbours=args.no_neighbours,
-        **_pair_budget(args),
+        max_pairs=_pair_budget(args),
         backend_overrides=_overrides(args.backend),
     )
     code, why = _verify_exit(args, result)
@@ -357,7 +368,7 @@ def _cmd_units(args: argparse.Namespace) -> int:
         data,
         exact_max_n=args.exact_max_n,
         backend_overrides=_overrides(args.backend),
-        **_pair_budget(args),
+        max_pairs=_pair_budget(args),
     )
     payload = graph.to_dict()
     if args.json:

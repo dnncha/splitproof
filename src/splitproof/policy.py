@@ -248,10 +248,24 @@ MAX_FOLDS = 1000
 
 
 @dataclass(frozen=True)
+class BipartiteAxis:
+    name: str
+    keys: Tuple[str, ...]
+    test_fraction: float = 0.2
+
+    def to_dict(self) -> Dict[str, Any]:
+        return {
+            "keys": list(self.keys),
+            "test_fraction": self.test_fraction,
+        }
+
+
+@dataclass(frozen=True)
 class Scheme:
     kind: str
     fractions: Dict[str, float] = field(default_factory=dict)
     folds: int = 0
+    axes: Tuple[BipartiteAxis, ...] = ()
 
     @property
     def fold_names(self) -> List[str]:
@@ -261,7 +275,16 @@ class Scheme:
             return []
         from .assign import fold_order
 
+        if self.kind == "bipartite":
+            names = ["train", "double_cold"] + [f"cold_{axis.name}" for axis in self.axes]
+            return sorted(names, key=fold_order)
         return sorted(self.fractions, key=fold_order)
+
+    def axis_for_key(self, key: str) -> Optional[BipartiteAxis]:
+        for axis in self.axes:
+            if key in axis.keys:
+                return axis
+        return None
 
     def to_dict(self) -> Dict[str, Any]:
         out: Dict[str, Any] = {"kind": self.kind}
@@ -269,6 +292,8 @@ class Scheme:
             out["fractions"] = dict(sorted(self.fractions.items()))
         if self.folds:
             out["folds"] = self.folds
+        if self.axes:
+            out["axes"] = {axis.name: axis.to_dict() for axis in self.axes}
         return out
 
     @staticmethod
@@ -291,9 +316,55 @@ class Scheme:
             return Scheme(kind=kind, folds=folds)
         if kind == "leave-unit-out":
             return Scheme(kind=kind)
+        if kind == "bipartite":
+            axes_raw = _as_mapping(_require(raw, "axes", where), f"{where}.axes")
+            named_axes = _named_mapping(axes_raw, f"{where}.axes")
+            if len(named_axes) != 2:
+                raise PolicyError(
+                    f"scheme.axes must declare exactly two axes, got {len(named_axes)}",
+                    remedy="Declare two interaction axes (for example 'ligand' and 'target').",
+                    details={"where": f"{where}.axes", "count": len(named_axes)},
+                )
+            parsed_axes: List[BipartiteAxis] = []
+            seen_keys: set[str] = set()
+            for axis_name in sorted(named_axes):
+                if axis_name.startswith(RESERVED_FOLD_PREFIX):
+                    raise PolicyError(
+                        f"axis name {axis_name!r} is reserved",
+                        remedy="Choose an axis name that does not start with '__'.",
+                        details={"where": f"{where}.axes", "value": axis_name},
+                    )
+                axis_where = f"{where}.axes.{axis_name}"
+                axis_map = _as_mapping(named_axes[axis_name], axis_where)
+                raw_keys = axis_map.get("keys")
+                if raw_keys is None and "key" in axis_map:
+                    raw_keys = [axis_map["key"]]
+                keys_list = [_as_text(k, f"{axis_where}.keys") for k in _as_list(raw_keys or [], f"{axis_where}.keys")]
+                if not keys_list:
+                    raise PolicyError(
+                        f"{axis_where} must declare at least one key in 'keys' or 'key'",
+                        details={"where": axis_where},
+                    )
+                unique_keys = tuple(sorted(dict.fromkeys(keys_list)))
+                overlap = seen_keys & set(unique_keys)
+                if overlap:
+                    raise PolicyError(
+                        f"scheme.axes assigns key(s) {sorted(overlap)} to both axes",
+                        remedy="Each similarity or group key must belong to exactly one axis.",
+                        details={"where": f"{where}.axes", "overlap": sorted(overlap)},
+                    )
+                seen_keys.update(unique_keys)
+                test_fraction = _as_float(axis_map.get("test_fraction", 0.2), f"{axis_where}.test_fraction")
+                if not (0.0 < test_fraction < 1.0):
+                    raise PolicyError(
+                        f"{axis_where}.test_fraction must be strictly between 0 and 1, got {test_fraction}",
+                        details={"where": f"{axis_where}.test_fraction", "value": test_fraction},
+                    )
+                parsed_axes.append(BipartiteAxis(name=axis_name, keys=unique_keys, test_fraction=test_fraction))
+            return Scheme(kind=kind, axes=tuple(parsed_axes))
         if kind != "holdout":
             raise PolicyError(
-                f"scheme.kind must be holdout, kfold or leave-unit-out, got {kind!r}",
+                f"scheme.kind must be holdout, kfold, leave-unit-out or bipartite, got {kind!r}",
                 details={"where": where, "value": kind},
             )
         fractions_raw = _as_mapping(
@@ -398,6 +469,55 @@ class DatasetSpec:
         )
 
 
+def _parse_max_drop(value: Any, where: str) -> Optional[int | float]:
+    if value is None:
+        return None
+    if isinstance(value, bool):
+        raise PolicyError(
+            f"{where} must be a non-negative integer count or a fraction in (0, 1), got bool",
+            details={"where": where, "value": str(value)},
+        )
+    if isinstance(value, int):
+        if value < 0:
+            raise PolicyError(
+                f"{where} must be non-negative, got {value}",
+                details={"where": where, "value": value},
+            )
+        return value
+    if isinstance(value, float):
+        if not math.isfinite(value) or not (0.0 < value < 1.0):
+            raise PolicyError(
+                f"{where} as a fraction must be strictly between 0 and 1, got {value!r}",
+                remedy="Use a fraction in (0, 1) (for example 0.05) or a whole number count (for example 10).",
+                details={"where": where, "value": str(value)},
+            )
+        return value
+    if isinstance(value, str):
+        text = value.strip()
+        if not text:
+            raise PolicyError(f"{where} must not be empty", details={"where": where})
+        if text.isdigit():
+            return int(text)
+        try:
+            number = float(text)
+        except ValueError as exc:
+            raise PolicyError(
+                f"{where} must be a non-negative integer count or a fraction in (0, 1), got {value!r}",
+                details={"where": where, "value": value},
+            ) from exc
+        if not math.isfinite(number) or not (0.0 < number < 1.0):
+            raise PolicyError(
+                f"{where} as a fraction must be strictly between 0 and 1, got {value!r}",
+                remedy="Use a fraction in (0, 1) (for example 0.05) or a whole number count (for example 10).",
+                details={"where": where, "value": value},
+            )
+        return number
+    raise PolicyError(
+        f"{where} must be a non-negative integer count or a fraction in (0, 1), got {type(value).__name__}",
+        details={"where": where, "value": str(value)},
+    )
+
+
 @dataclass(frozen=True)
 class Policy:
     version: int
@@ -406,6 +526,7 @@ class Policy:
     constraints: List[Constraint]
     seed: int = 7
     source_path: Optional[Path] = None
+    max_drop: Optional[int | float] = None
 
     @property
     def similarity_constraints(self) -> List[SimilarityConstraint]:
@@ -419,14 +540,36 @@ class Policy:
     def temporal_constraints(self) -> List[TemporalConstraint]:
         return [c for c in self.constraints if isinstance(c, TemporalConstraint)]
 
+    def drop_budget(self, total_entities: int) -> int:
+        if self.max_drop is None or total_entities <= 0:
+            return 0
+        if isinstance(self.max_drop, int):
+            return min(self.max_drop, total_entities)
+        return int(math.floor(self.max_drop * total_entities))
+
+    def with_max_drop(self, max_drop: Optional[int | float]) -> "Policy":
+        parsed = _parse_max_drop(max_drop, "policy.max_drop")
+        return Policy(
+            version=self.version,
+            dataset=self.dataset,
+            scheme=self.scheme,
+            constraints=list(self.constraints),
+            seed=self.seed,
+            source_path=self.source_path,
+            max_drop=parsed,
+        )
+
     def to_dict(self) -> Dict[str, Any]:
-        return {
+        out: Dict[str, Any] = {
             "splitproof": self.version,
             "dataset": self.dataset.to_dict(),
             "scheme": self.scheme.to_dict(),
             "constraints": [c.to_dict() for c in self.constraints],
             "seed": self.seed,
         }
+        if self.max_drop is not None:
+            out["max_drop"] = self.max_drop
+        return out
 
     @staticmethod
     def from_dict(raw: object, *, source_path: Optional[Path] = None) -> "Policy":
@@ -448,7 +591,9 @@ class Policy:
                 remedy="Add at least one similarity, disjoint or temporal constraint.",
             )
         seed = _as_int(raw.get("seed", 7), "policy.seed")
+        max_drop = _parse_max_drop(raw.get("max_drop"), "policy.max_drop")
         _check_temporal_fits_scheme(constraints, scheme)
+        _check_bipartite_fits_constraints(constraints, scheme, dataset)
         _check_constraints_are_distinct(constraints)
         return Policy(
             version=version,
@@ -457,6 +602,7 @@ class Policy:
             constraints=constraints,
             seed=seed,
             source_path=source_path,
+            max_drop=max_drop,
         )
 
     @staticmethod
@@ -551,6 +697,39 @@ def _check_constraints_are_distinct(constraints: List[Constraint]) -> None:
                 details={"first": seen[key], "duplicate": index},
             )
         seen[key] = index
+
+
+def _check_bipartite_fits_constraints(
+    constraints: List[Constraint], scheme: Scheme, dataset: DatasetSpec
+) -> None:
+    if scheme.kind != "bipartite":
+        return
+    declared_keys = set(dataset.similarity) | set(dataset.groups)
+    for axis in scheme.axes:
+        unknown = [key for key in axis.keys if key not in declared_keys]
+        if unknown:
+            raise PolicyError(
+                f"scheme.axes.{axis.name} references unknown key(s) {unknown}",
+                remedy="Declare each axis key under dataset.similarity or dataset.groups.",
+                details={"axis": axis.name, "unknown": unknown, "known": sorted(declared_keys)},
+            )
+    covered_axes: set[str] = set()
+    for constraint in constraints:
+        owner = scheme.axis_for_key(constraint.key)
+        if owner is None:
+            raise PolicyError(
+                f"constraint on '{constraint.key}' does not belong to either bipartite axis",
+                remedy=f"Add '{constraint.key}' to one of {[a.name for a in scheme.axes]} under scheme.axes.",
+                details={"key": constraint.key, "axes": [a.name for a in scheme.axes]},
+            )
+        covered_axes.add(owner.name)
+    uncovered = [axis.name for axis in scheme.axes if axis.name not in covered_axes]
+    if uncovered:
+        raise PolicyError(
+            f"bipartite axis(es) {uncovered} have no constraints, so nothing would hold them cold",
+            remedy="Add at least one similarity or disjoint constraint for each axis.",
+            details={"uncovered": uncovered},
+        )
 
 
 def _check_temporal_fits_scheme(constraints: List[Constraint], scheme: Scheme) -> None:

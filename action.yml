@@ -1,0 +1,125 @@
+name: splitproof
+description: Verify splitproof certificates or audit train/test splits for biological and chemical data leakage in CI.
+branding:
+  icon: shield
+  color: green
+
+inputs:
+  mode:
+    description: "Command to run: 'verify' or 'audit'"
+    required: false
+    default: verify
+  cert:
+    description: "Path to splitproof.cert.json (required for verify, optional output for audit)"
+    required: false
+    default: splitproof.cert.json
+  policy:
+    description: "Path to splitproof policy YAML/JSON (required for audit)"
+    required: false
+    default: ""
+  data:
+    description: "Optional dataset path overriding policy/certificate dataset path"
+    required: false
+    default: ""
+  split:
+    description: "Path to two-column id,fold split file"
+    required: false
+    default: ""
+  split-column:
+    description: "Column name inside the dataset holding fold assignments"
+    required: false
+    default: ""
+  require-exact:
+    description: "Fail unless every constraint is proven exhaustively ('satisfied')"
+    required: false
+    default: "false"
+  extras:
+    description: "Optional pip extras to install (e.g. 'chem', 'parquet', 'chem,parquet')"
+    required: false
+    default: ""
+  python-version:
+    description: "Python version to use"
+    required: false
+    default: "3.12"
+
+outputs:
+  status:
+    description: "Overall splitproof status (satisfied, satisfied_unproven, or violated)"
+    value: ${{ steps.run.outputs.status }}
+  verified:
+    description: "Whether verification succeeded ('true' or 'false')"
+    value: ${{ steps.run.outputs.verified }}
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-python@v5
+      with:
+        python-version: ${{ inputs.python-version }}
+
+    - name: Install splitproof
+      shell: bash
+      env:
+        EXTRAS: ${{ inputs.extras }}
+      run: |
+        if [ -n "$EXTRAS" ]; then
+          python -m pip install --quiet "${{ github.action_path }}[$EXTRAS]"
+        else
+          python -m pip install --quiet "${{ github.action_path }}"
+        fi
+
+    - name: Run splitproof
+      id: run
+      shell: bash
+      env:
+        MODE: ${{ inputs.mode }}
+        CERT: ${{ inputs.cert }}
+        POLICY: ${{ inputs.policy }}
+        DATA: ${{ inputs.data }}
+        SPLIT: ${{ inputs.split }}
+        SPLIT_COL: ${{ inputs.split-column }}
+        REQUIRE_EXACT: ${{ inputs.require-exact }}
+      run: |
+        set +e
+        args=()
+        if [ "$MODE" = "verify" ]; then
+          args=(verify "$CERT" --json)
+        elif [ "$MODE" = "audit" ]; then
+          args=(audit "$POLICY" --json)
+          if [ -n "$CERT" ]; then
+            args+=(--cert "$CERT")
+          fi
+        else
+          echo "::error::splitproof action mode must be 'verify' or 'audit', got '$MODE'"
+          exit 2
+        fi
+        if [ -n "$DATA" ]; then
+          args+=(--data "$DATA")
+        fi
+        if [ -n "$SPLIT" ]; then
+          args+=(--split "$SPLIT")
+        fi
+        if [ -n "$SPLIT_COL" ]; then
+          args+=(--split-column "$SPLIT_COL")
+        fi
+        if [ "$REQUIRE_EXACT" = "true" ]; then
+          args+=(--require-exact)
+        fi
+        out="$(splitproof "${args[@]}")"
+        code=$?
+        echo "$out"
+        python - "$out" <<'PY' >> "$GITHUB_OUTPUT"
+        import json, sys
+        try:
+            payload = json.loads(sys.argv[1])
+        except Exception:
+            print("status=error")
+            print("verified=false")
+            sys.exit(0)
+        print(f"status={payload.get('status', 'unknown')}")
+        print(f"verified={str(bool(payload.get('verified', payload.get('ok')))).lower()}")
+        PY
+        if [ -n "${GITHUB_STEP_SUMMARY:-}" ] && [ -f "$CERT" ]; then
+          splitproof explain "$CERT" --markdown >> "$GITHUB_STEP_SUMMARY" || true
+        fi
+        exit $code

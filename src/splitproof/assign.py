@@ -75,7 +75,83 @@ def _targets(policy: Policy, assignable: int, fold_names: Sequence[str]) -> Dict
             name: base + (1 if position < remainder else 0)
             for position, name in enumerate(fold_names)
         }
+    if policy.scheme.kind == "bipartite" and len(policy.scheme.axes) == 2:
+        first, second = policy.scheme.axes
+        t1, t2 = first.test_fraction, second.test_fraction
+        expected = {
+            "train": (1.0 - t1) * (1.0 - t2),
+            f"cold_{first.name}": t1 * (1.0 - t2),
+            f"cold_{second.name}": (1.0 - t1) * t2,
+            "double_cold": t1 * t2,
+        }
+        return {name: int(round(expected.get(name, 0.0) * assignable)) for name in fold_names}
     return {name: int(round(policy.scheme.fractions[name] * assignable)) for name in fold_names}
+
+
+def assign_bipartite(
+    policy: Policy, data: Dataset, graph: UnitGraph, *, tolerance: float = 0.1
+) -> Assignment:
+    """Partition an interaction dataset along two independent axes into 4 quadrants.
+
+    Each axis is partitioned into train/test honouring only its own similarity and
+    group constraints, then combined into train, cold_<axis0>, cold_<axis1>, and
+    double_cold so no entity leaks across the cold boundary of either axis.
+    """
+    from . import units as units_module
+    from .policy import Scheme
+
+    first, second = policy.scheme.axes
+    remaining_budget = policy.drop_budget(len(data))
+    axis_assignments: List[Assignment] = []
+    for axis in (first, second):
+        axis_constraints = [c for c in policy.constraints if c.key in axis.keys]
+        axis_scheme = Scheme(
+            kind="holdout",
+            fractions={"train": 1.0 - axis.test_fraction, "test": axis.test_fraction},
+        )
+        axis_policy = Policy(
+            version=policy.version,
+            dataset=policy.dataset,
+            scheme=axis_scheme,
+            constraints=axis_constraints,
+            seed=policy.seed,
+            max_drop=remaining_budget if policy.max_drop is not None else None,
+        )
+        axis_graph = units_module.build_axis(policy, data, graph, axis_policy)
+        if policy.max_drop is not None and remaining_budget > 0:
+            axis_graph = units_module.drop_bridges(axis_policy, data, axis_graph, tolerance=tolerance)
+            remaining_budget = max(0, remaining_budget - len(axis_graph.dropped))
+        axis_assignments.append(assign(axis_policy, axis_graph, tolerance=tolerance))
+
+    first_folds, second_folds = axis_assignments[0].fold_of, axis_assignments[1].fold_of
+    fold_of: Dict[int, str] = {}
+    counts: Dict[str, int] = {}
+    dropped: List[int] = []
+    for i in range(len(data)):
+        a_fold = first_folds.get(i, DROPPED)
+        b_fold = second_folds.get(i, DROPPED)
+        if a_fold == DROPPED or b_fold == DROPPED:
+            fold_of[i] = DROPPED
+            dropped.append(i)
+            continue
+        if a_fold == "train" and b_fold == "train":
+            quadrant = "train"
+        elif a_fold == "test" and b_fold == "train":
+            quadrant = f"cold_{first.name}"
+        elif a_fold == "train" and b_fold == "test":
+            quadrant = f"cold_{second.name}"
+        else:
+            quadrant = "double_cold"
+        fold_of[i] = quadrant
+        counts[quadrant] = counts.get(quadrant, 0) + 1
+    active_folds = sorted(counts, key=fold_order)
+    if len(active_folds) < 2 or "train" not in counts:
+        raise InfeasibleSplit(
+            f"bipartite split produced only fold(s) {active_folds}",
+            remedy="Adjust test_fraction on the axes or check that both axes have multiple units.",
+            details={"folds": active_folds, "counts": counts},
+        )
+    return Assignment(fold_of=fold_of, folds=active_folds, stats=[], dropped=dropped)
 
 
 def assign(policy: Policy, graph: UnitGraph, *, tolerance: float = 0.1) -> Assignment:
@@ -106,8 +182,9 @@ def assign(policy: Policy, graph: UnitGraph, *, tolerance: float = 0.1) -> Assig
                 f"({largest / max(assignable, 1):.1%}), which does not fit in any fold",
                 remedy=(
                     "Your data is one homology blob at this threshold. Raise the similarity threshold, "
+                    "opt in to dropping bridge entities with --max-drop (e.g. --max-drop 0.05), "
                     "use scheme.kind: leave-unit-out, or accept a larger tolerance with --tolerance. "
-                    "A balanced split at this threshold does not exist."
+                    "A balanced split at this threshold does not exist without dropping bridges."
                 ),
                 details={
                     "largest_unit": largest,
@@ -539,7 +616,9 @@ def describe(policy: Policy, data: Dataset, assignment: Assignment, graph: UnitG
     names = list(assignment.folds)
     assignable = sum(len(group) for group in members.values())
     scheme_names = policy.scheme.fold_names
-    if scheme_names and set(names) == set(scheme_names):
+    if policy.scheme.kind == "bipartite":
+        targets = _targets(policy, assignable, names)
+    elif scheme_names and set(names) == set(scheme_names):
         targets = _targets(policy, assignable, scheme_names)
     else:
         targets = {name: len(members[name]) for name in names}

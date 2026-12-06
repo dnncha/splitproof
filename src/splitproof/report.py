@@ -51,8 +51,14 @@ def summary(certificate: Dict[str, Any]) -> str:
     for key, entry in (certificate.get("diagnostics", {}).get("keys") or {}).items():
         baseline = entry.get("nearest_neighbour_baseline") or {}
         if baseline.get("value") is not None:
+            extras = []
+            if baseline.get("balanced_accuracy") is not None:
+                extras.append(f"balanced_accuracy={baseline['balanced_accuracy']}")
+            if baseline.get("roc_auc") is not None:
+                extras.append(f"roc_auc={baseline['roc_auc']}")
+            extra_text = f" ({', '.join(extras)})" if extras else ""
             lines.append(
-                f"Similarity baseline on {key}: {baseline['metric']}={baseline['value']} over "
+                f"Similarity baseline on {key}: {baseline['metric']}={baseline['value']}{extra_text} over "
                 f"{baseline['compared']} held-out items. Report any model score next to this one."
             )
         distribution = entry.get("nearest_reference_similarity") or {}
@@ -170,9 +176,15 @@ def markdown(certificate: Dict[str, Any]) -> str:
             out.append(f"- at or above the declared threshold: {entry.get('at_or_above_threshold')}")
             baseline = entry.get("nearest_neighbour_baseline") or {}
             if baseline:
+                extras = []
+                if baseline.get("balanced_accuracy") is not None:
+                    extras.append(f"balanced_accuracy={baseline['balanced_accuracy']}")
+                if baseline.get("roc_auc") is not None:
+                    extras.append(f"roc_auc={baseline['roc_auc']}")
+                extra_text = f" ({', '.join(extras)})" if extras else ""
                 out.append(
                     f"- nearest-neighbour baseline: {baseline.get('metric')}="
-                    f"{baseline.get('value')} over {baseline.get('compared')} items"
+                    f"{baseline.get('value')}{extra_text} over {baseline.get('compared')} items"
                 )
                 if baseline.get("note"):
                     out.append(f"- {baseline['note']}")

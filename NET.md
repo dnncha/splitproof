@@ -30,6 +30,9 @@ Gate: `scripts/gate.sh` adds the real MMseqs2 suite and end-to-end checks.
 | gate | MMseqs2 identity path, really executed | `scripts/gate.sh` | gate | 2 min | honest |
 | gate | RDKit tanimoto and scaffold, really executed | `scripts/gate.sh` | gate | 2 min | honest |
 | inner | Strict file boundaries | `pytest -q tests/test_input_boundaries.py` | inner, gate | under 1 s warm | duplicate keys, CSV framing, split headers, dates and one-unit refusal |
+| inner | Bridge-entity dropping (`max_drop`) | `pytest -q tests/test_bridge_drop.py` | inner, gate | under 1 s | dumbbell articulation cuts, row-order invariance, budget enforcement, tamper refusal |
+| inner | In-memory DataFrame API and `SplitproofCV` | `pytest -q tests/test_dataframe_api.py` | inner, gate | under 1 s | Arrow, pandas/Polars/AnnData duck types, columnar/records, in-memory verify, k-fold CV |
+| inner | 2D bipartite interaction splits | `pytest -q tests/test_bipartite.py` | inner, gate | under 1 s | 4-quadrant cold-axis separation, audit violation detection, row-order invariance, policy checks |
 
 ## Risk surfaces
 
@@ -60,37 +63,22 @@ Gate: `scripts/gate.sh` adds the real MMseqs2 suite and end-to-end checks.
    the data, audits, splits and verifies each set) before changing chemistry or identity
    defaults.
 
-2. **`GIANT_UNIT` refuses where the field removes a minimal set of bridge entities.**
-   Single-linkage chaining collapses most real protein and medchem sets into one
-   component at the thresholds people argue for, and the current remedies are "raise the
-   threshold" (choose leakage), `leave-unit-out` (useless when one unit holds most rows)
-   or a wider tolerance. GraphPart and lohi-splitter drop the fewest entities needed.
-   Add an opt-in `--max-drop N|frac` that keeps the zero-crossing guarantee and records
-   the dropped ids in the certificate (~1 day).
-3. **No 2D or bipartite splits.** Interaction datasets (drug-target, TCR-pMHC,
-   antibody-antigen, PPI) need cold-ligand, cold-target and double-cold splits. Naive
-   union-find over two interaction columns collapses the graph. Until it exists, detect
-   the shape and refuse with an explanation rather than returning one giant unit (~2 days
-   for the refusal, longer for the feature).
-4. **No DataFrame API.** Teams work in pandas, Polars, AnnData and HuggingFace Datasets;
-   a YAML-and-CSV round trip is a week-one adoption tax. `audit(df, policy)` and
-   `split(df, policy)` (~1 day).
-5. **No structural similarity.** Claiming coverage of structures without a Foldseek or
+2. **No structural similarity.** Claiming coverage of structures without a Foldseek or
    pocket metric overclaims against PLINDER and PINDER, which showed sequence identity
    alone leaks badly on 3D data. Either add a structural backend or scope the claim
    explicitly (~2 days).
-6. **MMseqs2 defaults can miss real homology.** `cov_mode 0` at `-c 0.8` cannot see a
+3. **MMseqs2 defaults can miss real homology.** `cov_mode 0` at `-c 0.8` cannot see a
    100%-identical domain inside a multi-domain protein, and the default e-value hides
    identical short peptides. The parameters are in the policy and the digest now, but the
    defaults deserve a documented discussion and probably a second recommended profile
    (~half a day).
-7. **Allocation is locally optimal, not globally.** After the bundle-exchange pass it is
+4. **Allocation is locally optimal, not globally.** After the bundle-exchange pass it is
    optimal on 94 per cent of random small instances (1200 checked by brute force, gap at
    most 0.26 in summed squared relative deviation). The remainder needs exchanges of three
    or more units; an exact small-instance solver or a bounded 3-for-1 move would close it
    (~2 h). Measure with the brute-force comparison before changing it.
 
-8. **Mutation survivors are triaged for the soundness core, not yet everywhere.** The first
+5. **Mutation survivors are triaged for the soundness core, not yet everywhere.** The first
    full run (issue #1) left 813. Oracles or exact tests now cover `_crossing`,
    `_crossing_classes`, `_check_disjoint`, `_check_temporal`, `_check_similarity`,
    `first_difference`, `cert.verify` (a whole-certificate edit sweep), `check_audit_folds`,
@@ -99,19 +87,19 @@ Gate: `scripts/gate.sh` adds the real MMseqs2 suite and end-to-end checks.
    the remainder, plus `diagnostics()` wiring. Read the next weekly run's artifact (survivor
    diffs) and mark message-only mutants with `# pragma: no mutate` (~half a day).
 
-9. **Scheduled mutation, scale and randomised property runs need a runner.** The old
+6. **Scheduled mutation, scale and randomised property runs need a runner.** The old
    GitHub Actions triggers are retired. The deterministic properties run in the
    inner loop and gate. The Python version matrix also needs a fleet-backed run.
 
-10. **Display and certificate payloads still contain dynamic dictionaries.** Strict
-    mypy covers package code, including the constraint union, registry and evaluation
-    inputs. Replace remaining dynamic output shapes with typed records and narrow
-    decoded input before use.
+7. **Display and certificate payloads still contain dynamic dictionaries.** Strict
+   mypy covers package code, including the constraint union, registry and evaluation
+   inputs. Replace remaining dynamic output shapes with typed records and narrow
+   decoded input before use.
 
-11. **Audit certificate replay does not model producer mode.** With `on_span: drop`,
-    `api.audit` measures the supplied assignment as-is, but `api.verify` requires
-    policy drops as for a generated split. Model the operation in verified certificate
-    data and add an independent replay test before changing drop semantics.
+8. **Audit certificate replay does not model producer mode.** With `on_span: drop`,
+   `api.audit` measures the supplied assignment as-is, but `api.verify` requires
+   policy drops as for a generated split. Model the operation in verified certificate
+   data and add an independent replay test before changing drop semantics.
 
 ## Escape log
 

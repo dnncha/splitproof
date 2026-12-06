@@ -15,11 +15,14 @@ from .errors import (
 from .sim import TooManyPairs
 from .policy import Policy
 
-from .api import Outcome as Outcome, audit, make_split, verify
+from .dataset import Dataset, from_table
+from .api import Outcome as Outcome, SplitproofCV, audit, make_split, split, verify
 
 __all__ = [
     "__version__",
+    "Dataset",
     "Policy",
+    "SplitproofCV",
     "SplitproofError",
     "PolicyError",
     "DataError",
@@ -32,6 +35,8 @@ __all__ = [
     "BackendFailed",
     "TooManyPairs",
     "audit",
+    "from_table",
     "make_split",
+    "split",
     "verify",
 ]

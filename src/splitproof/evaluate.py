@@ -87,12 +87,48 @@ class ConstraintReport:
         }
 
 
+def _project_bipartite(policy: Policy, assignment: Assignment, key: str) -> Assignment:
+    """Project a 2D bipartite assignment onto seen vs cold for the axis owning `key`.
+
+    For axis A (with partner axis B), rows in `train` or `cold_<B>` have seen A
+    entities, while rows in `cold_<A>` or `double_cold` have cold A entities.
+    No constraint on A may cross between the seen side and the cold side.
+    """
+    if policy.scheme.kind != "bipartite":
+        return assignment
+    axis = policy.scheme.axis_for_key(key)
+    if axis is None:
+        return assignment
+    cold_folds = {f"cold_{axis.name}", "double_cold"}
+    projected: Dict[int, str] = {}
+    present: set[str] = set()
+    for index, fold in assignment.fold_of.items():
+        if fold == DROPPED:
+            projected[index] = DROPPED
+        elif fold in cold_folds:
+            projected[index] = "cold"
+            present.add("cold")
+        else:
+            projected[index] = "seen"
+            present.add("seen")
+    return Assignment(
+        fold_of=projected,
+        folds=sorted(present, key=fold_order),
+        stats=[],
+        dropped=list(assignment.dropped),
+    )
+
+
 def check(policy: Policy, data: Dataset, assignment: Assignment, graph: UnitGraph) -> List[ConstraintReport]:
     reports: List[ConstraintReport] = []
     for constraint in policy.similarity_constraints:
-        reports.append(_check_similarity(constraint, data, assignment, graph))
+        reports.append(
+            _check_similarity(constraint, data, _project_bipartite(policy, assignment, constraint.key), graph)
+        )
     for disjoint in policy.disjoint_constraints:
-        reports.append(_check_disjoint(disjoint, data, assignment))
+        reports.append(
+            _check_disjoint(disjoint, data, _project_bipartite(policy, assignment, disjoint.key))
+        )
     for temporal in policy.temporal_constraints:
         reports.append(_check_temporal(temporal, policy, data, assignment))
     return reports
@@ -414,6 +450,15 @@ def diagnostics(
     skip_neighbours: bool = False,
     backend_overrides: Optional[Dict[str, str]] = None,
 ) -> Dict[str, Any]:
+    if policy.scheme.kind == "bipartite":
+        return _bipartite_diagnostics(
+            policy,
+            data,
+            assignment,
+            exact_max_n=exact_max_n,
+            skip_neighbours=skip_neighbours,
+            backend_overrides=backend_overrides,
+        )
     members = assignment.fold_members()
     anchor = reference_fold(assignment)
     held_out_against_rest = anchor not in members
@@ -469,6 +514,59 @@ def diagnostics(
     return out
 
 
+def _bipartite_diagnostics(
+    policy: Policy,
+    data: Dataset,
+    assignment: Assignment,
+    *,
+    exact_max_n: int = 20000,
+    skip_neighbours: bool = False,
+    backend_overrides: Optional[Dict[str, str]] = None,
+) -> Dict[str, Any]:
+    out: Dict[str, Any] = {
+        "reference_fold": "seen side per axis",
+        "keys": {},
+    }
+    if skip_neighbours or not policy.similarity_constraints:
+        return out
+    label_values = data.column(policy.dataset.label_column) if policy.dataset.label_column else None
+    kind = units_label_kind(policy, label_values) if label_values is not None else None
+    for constraint in policy.similarity_constraints:
+        projected = _project_bipartite(policy, assignment, constraint.key)
+        members = projected.fold_members()
+        queries = members.get("cold", [])
+        targets = members.get("seen", [])
+        if not queries or not targets:
+            continue
+        key = policy.dataset.similarity[constraint.key]
+        backend = resolve(
+            constraint.metric,
+            key.kind,
+            len(data),
+            requested=(backend_overrides or {}).get(constraint.key) or constraint.backend,
+            exact_max_n=exact_max_n,
+            settings=constraint.settings,
+        )
+        column = data.column(key.column)
+        neighbours = backend.nearest(column, key.kind, queries, targets, data.ids)
+        sims = [n.similarity for n in neighbours.values() if n is not None]
+        entry: Dict[str, Any] = {
+            "metric": constraint.metric,
+            "backend": backend.name,
+            "threshold": constraint.threshold,
+            "queries": len(queries),
+            "with_a_neighbour": len(sims),
+            "nearest_reference_similarity": _distribution(sims),
+            "at_or_above_threshold": sum(1 for value in sims if value >= constraint.threshold),
+        }
+        if label_values is not None and kind is not None:
+            entry["nearest_neighbour_baseline"] = _nn_baseline(
+                neighbours, label_values, kind, queries
+            )
+        out["keys"][_constraint_id(constraint)] = entry
+    return out
+
+
 def _distribution(values: Sequence[float]) -> Dict[str, Any]:
     if not values:
         return {}
@@ -496,6 +594,7 @@ def _nn_baseline(
 ) -> Dict[str, Any]:
     predicted: List[float] = []
     truth: List[float] = []
+    cat_pairs: List[Tuple[str, str, Optional[float]]] = []
     correct = 0
     compared = 0
     for query in queries:
@@ -520,6 +619,9 @@ def _nn_baseline(
         compared += 1
         if guess == actual:
             correct += 1
+        raw_sim = getattr(neighbour, "similarity", None)
+        sim_val = float(raw_sim) if isinstance(raw_sim, (int, float)) and math.isfinite(float(raw_sim)) else None
+        cat_pairs.append((guess, actual, sim_val))
     if compared == 0:
         return {"compared": 0, "note": "no held-out item had a labelled nearest neighbour"}
     if kind == "numeric":
@@ -534,10 +636,11 @@ def _nn_baseline(
                 "and beating it is not on its own evidence that the split is sound"
             ),
         }
-    return {
+    out: Dict[str, Any] = {
         "compared": compared,
         "metric": "accuracy",
         "value": round(correct / compared, 6),
+        "balanced_accuracy": _balanced_accuracy(cat_pairs),
         "note": (
             "what a nearest-neighbour copy of the reference fold scores. Similarity reasoning "
             "is a legitimate model, so this is neither a floor nor a ceiling: a model that "
@@ -545,6 +648,50 @@ def _nn_baseline(
             "and beating it is not on its own evidence that the split is sound"
         ),
     }
+    auc = _binary_roc_auc(cat_pairs)
+    if auc is not None:
+        out["roc_auc"] = auc
+    return out
+
+
+def _balanced_accuracy(pairs: Sequence[Tuple[str, str, Optional[float]]]) -> Optional[float]:
+    totals: Dict[str, int] = {}
+    hits: Dict[str, int] = {}
+    for guess, actual, _sim in pairs:
+        totals[actual] = totals.get(actual, 0) + 1
+        if guess == actual:
+            hits[actual] = hits.get(actual, 0) + 1
+    if not totals:
+        return None
+    recalls = [hits.get(label, 0) / count for label, count in totals.items()]
+    return round(sum(recalls) / len(recalls), 6)
+
+
+def _binary_roc_auc(pairs: Sequence[Tuple[str, str, Optional[float]]]) -> Optional[float]:
+    classes = sorted({actual for _guess, actual, _sim in pairs})
+    if len(classes) != 2:
+        return None
+    if any(sim is None for _guess, _actual, sim in pairs):
+        return None
+    positive = classes[1]
+    scores = [
+        float(sim) if guess == positive else -float(sim)
+        for guess, _actual, sim in pairs
+        if sim is not None
+    ]
+    positives = [actual == positive for _guess, actual, _sim in pairs]
+    n_pos = sum(positives)
+    n_neg = len(positives) - n_pos
+    if n_pos == 0 or n_neg == 0:
+        return None
+    try:
+        from scipy.stats import rankdata
+    except ModuleNotFoundError:
+        return None
+    ranks = rankdata(scores)
+    pos_rank_sum = sum(float(rank) for rank, is_pos in zip(ranks, positives, strict=True) if is_pos)
+    auc = (pos_rank_sum - n_pos * (n_pos + 1) / 2.0) / (n_pos * n_neg)
+    return round(float(auc), 6)
 
 
 def _spearman(left: Sequence[float], right: Sequence[float]) -> Optional[float]:
