@@ -3,7 +3,7 @@
   "name": "io.github.dnncha/splitproof",
   "title": "splitproof",
   "description": "Build, audit, and re-verify leakage-free train/test splits for biological and chemical data.",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "websiteUrl": "https://dnncha.github.io/splitproof/",
   "repository": {
     "url": "https://github.com/dnncha/splitproof",
@@ -14,7 +14,7 @@
       "registryType": "pypi",
       "registryBaseUrl": "https://pypi.org",
       "identifier": "splitproof",
-      "version": "0.1.0",
+      "version": "0.2.0",
       "runtimeHint": "uvx",
       "transport": {
         "type": "stdio"

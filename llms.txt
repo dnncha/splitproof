@@ -36,7 +36,7 @@ Exit codes: `0` clean, `1` declared constraint violated (or `--require-exact` fa
 
 - "proven" (`satisfied`) means an exhaustive backend compared every pair on the constraints declared in the policy, with zero absent or unparsable rows on those keys. It makes no claim about undeclared constraints or threshold choice.
 - k-mer Jaccard is never called sequence identity.
-- Not implemented in 0.1.0: 3D structural similarity (Foldseek/pocket), 2D or bipartite interaction splits (drug-target, PPI, TCR-pMHC), in-memory DataFrame API, and automatic bridge-entity dropping.
+- Not implemented in 0.2.0: 3D structural similarity (Foldseek/pocket). Now supported in 0.2.0: opt-in bridge-entity dropping (`--max-drop`), in-memory DataFrame API (`splitproof.split`, `SplitproofCV`), 2D bipartite interaction splits (`scheme.kind: bipartite`), `balanced_accuracy`/`roc_auc` baselines, and GitHub Action (`action.yml`).
 
 ## Documentation
 

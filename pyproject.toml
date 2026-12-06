@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "splitproof"
-version = "0.1.0"
+version = "0.2.0"
 description = "Build, audit, and re-verify leakage-free train/test splits for biological and chemical data."
 readme = "README.md"
 requires-python = ">=3.10"

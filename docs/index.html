@@ -221,13 +221,13 @@
         "name": "splitproof",
         "applicationCategory": "DeveloperApplication",
         "operatingSystem": "Linux, macOS, Windows",
-        "softwareVersion": "0.1.0",
+        "softwareVersion": "0.2.0",
         "description": "Build, audit, and re-verify leakage-free train/test splits for biological and chemical datasets, with verifiable JSON certificates and a stdio MCP server.",
         "url": "https://dnncha.github.io/splitproof/",
         "codeRepository": "https://github.com/dnncha/splitproof",
         "license": "https://www.apache.org/licenses/LICENSE-2.0",
         "programmingLanguage": "Python",
-        "dateModified": "2026-11-24",
+        "dateModified": "2026-12-06",
         "author": {
           "@type": "Person",
           "name": "Donncha O'Toole"
@@ -275,10 +275,10 @@
           },
           {
             "@type": "Question",
-            "name": "What is not implemented in splitproof 0.1.0?",
+            "name": "What is not implemented in splitproof 0.2.0?",
             "acceptedAnswer": {
               "@type": "Answer",
-              "text": "splitproof 0.1.0 does not yet implement 3D structural similarity (such as Foldseek or pocket metrics), 2D or bipartite splits for interaction datasets, an in-memory DataFrame API, or opt-in bridge-entity dropping to split giant single-linkage components."
+              "text": "splitproof 0.2.0 does not yet implement 3D structural similarity (such as Foldseek or pocket metrics). Opt-in bridge-entity dropping (--max-drop), an in-memory DataFrame API with SplitproofCV, 2D bipartite interaction splits, imbalanced classification baselines, and a reusable GitHub Action are all supported in 0.2.0."
             }
           }
         ]
@@ -477,12 +477,9 @@ args = ["mcp"]</code></pre>
         Reads CSV, TSV, FASTA, and Parquet (<code>splitproof[parquet]</code>). Only empty or whitespace-only cells are
         missing; literal strings like <code>NA</code>, <code>None</code>, and <code>Null</code> stay valid group names.
       </p>
-      <h3>Not implemented in 0.1.0</h3>
+      <h3>Not implemented in 0.2.0</h3>
       <ul>
         <li>3D structural similarity (Foldseek or pocket similarity)</li>
-        <li>2D or bipartite splits for interaction datasets (drug-target, PPI, TCR-pMHC)</li>
-        <li>In-memory pandas, Polars, or AnnData DataFrame API</li>
-        <li>Opt-in bridge-entity dropping (<code>--max-drop</code>) for breaking giant single-linkage components</li>
       </ul>
     </section>
 
@@ -501,8 +498,8 @@ args = ["mcp"]</code></pre>
         <dt>How does splitproof handle untrusted certificates?</dt>
         <dd>Backends accept only allowlisted numeric parameters from policies so a certificate cannot pick an executable path. During <code>verify</code>, recorded dataset paths outside the working directory are refused unless <code>--data</code> is passed explicitly, and MCP output paths are confined to the current working directory. Certificates are integrity anchors rather than cryptographic signatures.</dd>
 
-        <dt>What is not implemented in splitproof 0.1.0?</dt>
-        <dd>splitproof 0.1.0 does not yet implement 3D structural similarity (such as Foldseek or pocket metrics), 2D or bipartite splits for interaction datasets, an in-memory DataFrame API, or opt-in bridge-entity dropping to split giant single-linkage components.</dd>
+        <dt>What is not implemented in splitproof 0.2.0?</dt>
+        <dd>splitproof 0.2.0 does not yet implement 3D structural similarity (such as Foldseek or pocket metrics). Opt-in bridge-entity dropping (<code>--max-drop</code>), an in-memory DataFrame API with <code>SplitproofCV</code>, 2D bipartite interaction splits, imbalanced classification baselines, and a reusable GitHub Action are all supported in 0.2.0.</dd>
       </dl>
     </section>
   </main>
@@ -518,7 +515,7 @@ args = ["mcp"]</code></pre>
         <a href="https://github.com/dnncha/splitproof/blob/main/CHANGELOG.md">Changelog</a>
         <a href="https://github.com/dnncha/splitproof/blob/main/LICENSE">Apache-2.0</a>
       </div>
-      <div>splitproof v0.1.0 &middot; A <a href="https://bunsen.science/">Bunsen</a> tool &middot; Last updated: 24 November 2026</div>
+      <div>splitproof v0.2.0 &middot; A <a href="https://bunsen.science/">Bunsen</a> tool &middot; Last updated: 6 December 2026</div>
     </div>
   </footer>
 </body>
