@@ -94,6 +94,23 @@ class ExactJaccard(SimilarityBackend):
 
     def __init__(self, k: Optional[int] = None):
         self.k = k
+        self._cache: Optional[
+            Tuple[
+                Tuple[int, Tuple[Optional[str], ...]],
+                Tuple[csr_matrix, np.ndarray, List[int], int, np.ndarray],
+            ]
+        ] = None
+
+    def _cached_matrix(
+        self, values: Sequence[Optional[str]], k: int
+    ) -> Tuple[csr_matrix, np.ndarray, List[int], int, np.ndarray]:
+        cache_key = (k, tuple(values))
+        if self._cache is not None and self._cache[0] == cache_key:
+            return self._cache[1]
+        matrix, sizes, missing, vocab_size = _matrix(values, k)
+        cached = (matrix, sizes.astype(np.float64), missing, vocab_size, np.diff(matrix.indptr))
+        self._cache = (cache_key, cached)
+        return cached
 
     def size_for(self, kind: str) -> int:
         return self.k if self.k else kmer_size(kind)
@@ -115,12 +132,11 @@ class ExactJaccard(SimilarityBackend):
         max_pairs: int = DEFAULT_MAX_PAIRS,
     ) -> SimilarityResult:
         k = self.size_for(kind)
-        matrix, sizes, missing, vocab_size = _matrix(values, k)
-        sizes = sizes.astype(np.float64)
+        matrix, sizes, missing, vocab_size, nnz_per_row = self._cached_matrix(values, k)
         collector = PairCollector(self.name, threshold, max_pairs)
         n = matrix.shape[0]
         transposed = matrix.T.tocsr()
-        step = _chunk_rows(np.diff(matrix.indptr))
+        step = _chunk_rows(nnz_per_row)
         for start in range(0, n, step):
             stop = min(start + step, n)
             block = (matrix[start:stop] @ transposed).tocoo()
@@ -152,7 +168,7 @@ class ExactJaccard(SimilarityBackend):
             exactness=EXACT,
             threshold=threshold,
             pairs=pairs,
-            missing=missing,
+            missing=list(missing),
             notes=notes,
             params={"k": k, "vocabulary": vocab_size},
         )
@@ -167,8 +183,7 @@ class ExactJaccard(SimilarityBackend):
     ) -> Dict[int, Optional[Neighbour]]:
         k = self.size_for(kind)
         ranks = tie_ranks(order, len(values))
-        matrix, sizes, _missing, _vocab = _matrix(values, k)
-        sizes = sizes.astype(np.float64)
+        matrix, sizes, _missing, _vocab, nnz_per_row = self._cached_matrix(values, k)
         target_index = np.asarray(sorted(set(targets)), dtype=np.int64)
         out: Dict[int, Optional[Neighbour]] = {int(q): None for q in queries}
         if target_index.size == 0:
@@ -176,7 +191,7 @@ class ExactJaccard(SimilarityBackend):
         target_matrix = matrix[target_index].T.tocsr()
         target_sizes = sizes[target_index].astype(np.float64)
         query_index = np.asarray(sorted(set(int(q) for q in queries)), dtype=np.int64)
-        step = _chunk_rows(np.diff(matrix.indptr))
+        step = _chunk_rows(nnz_per_row)
         for start in range(0, query_index.size, step):
             rows = query_index[start : start + step]
             block = (matrix[rows] @ target_matrix).tocoo()
@@ -223,6 +238,7 @@ class MinHashJaccard(SimilarityBackend):
         self.num_perm = num_perm
         self.seed = seed
         self.k = k
+        self._exact: Optional[ExactJaccard] = None
 
     def size_for(self, kind: str) -> int:
         return self.k if self.k else kmer_size(kind)
@@ -354,4 +370,6 @@ class MinHashJaccard(SimilarityBackend):
         targets: Sequence[int],
         order: Optional[Sequence[str]] = None,
     ) -> Dict[int, Optional[Neighbour]]:
-        return ExactJaccard(k=self.k).nearest(values, kind, queries, targets, order)
+        if self._exact is None:
+            self._exact = ExactJaccard(k=self.k)
+        return self._exact.nearest(values, kind, queries, targets, order)

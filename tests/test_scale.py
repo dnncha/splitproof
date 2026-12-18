@@ -99,3 +99,26 @@ def test_exact_duplicate_does_not_fold_case_for_molecules():
 def test_exact_duplicate_still_folds_case_for_sequences():
     result = ExactDuplicate().pairs_above(["ACDEFGHIK", "acdefghik"], "protein", 1.0)
     assert result.groups[0] == result.groups[1]
+
+
+def test_exact_jaccard_reuses_cached_matrix_across_calls(monkeypatch):
+    from splitproof.sim import kmer
+
+    rows = make_rows(families=10, members=4, seed=9)
+    values = [row["sequence"] for row in rows]
+    calls = 0
+    real_matrix = kmer._matrix
+
+    def counting_matrix(vals, k):
+        nonlocal calls
+        calls += 1
+        return real_matrix(vals, k)
+
+    monkeypatch.setattr(kmer, "_matrix", counting_matrix)
+    backend = ExactJaccard()
+    backend.pairs_above(values, "protein", 0.3)
+    assert calls == 1
+    backend.nearest(values, "protein", list(range(10)), list(range(10, 40)))
+    assert calls == 1
+    backend.pairs_above(values + ["ACDEFGHIK"], "protein", 0.3)
+    assert calls == 2

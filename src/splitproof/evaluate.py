@@ -5,13 +5,13 @@ import math
 import numpy as np
 
 from dataclasses import dataclass, field
-from typing import Any, Dict, Iterator, List, Optional, Sequence, Tuple
+from typing import Any, Dict, Iterator, List, Mapping, Optional, Sequence, Tuple
 
 from .assign import DROPPED, Assignment, fold_order
 from .dataset import Dataset
 from .errors import VacuousConstraint
 from .policy import DisjointConstraint, Policy, SimilarityConstraint, TemporalConstraint
-from .sim import EXACT, Neighbour, SimilarityResult, resolve
+from .sim import EXACT, Neighbour, SimilarityBackend, SimilarityResult, resolve
 from .units import UnitGraph, _constraint_id
 from .units import label_kind as units_label_kind
 
@@ -449,6 +449,7 @@ def diagnostics(
     exact_max_n: int = 20000,
     skip_neighbours: bool = False,
     backend_overrides: Optional[Dict[str, str]] = None,
+    backends: Optional[Mapping[str, SimilarityBackend]] = None,
 ) -> Dict[str, Any]:
     if policy.scheme.kind == "bipartite":
         return _bipartite_diagnostics(
@@ -458,6 +459,7 @@ def diagnostics(
             exact_max_n=exact_max_n,
             skip_neighbours=skip_neighbours,
             backend_overrides=backend_overrides,
+            backends=backends,
         )
     members = assignment.fold_members()
     anchor = reference_fold(assignment)
@@ -477,7 +479,8 @@ def diagnostics(
     kind = units_label_kind(policy, label_values) if label_values is not None else None
     for constraint in policy.similarity_constraints:
         key = policy.dataset.similarity[constraint.key]
-        backend = resolve(
+        identifier = _constraint_id(constraint)
+        backend = (backends.get(identifier) if backends is not None else None) or resolve(
             constraint.metric,
             key.kind,
             len(data),
@@ -522,6 +525,7 @@ def _bipartite_diagnostics(
     exact_max_n: int = 20000,
     skip_neighbours: bool = False,
     backend_overrides: Optional[Dict[str, str]] = None,
+    backends: Optional[Mapping[str, SimilarityBackend]] = None,
 ) -> Dict[str, Any]:
     out: Dict[str, Any] = {
         "reference_fold": "seen side per axis",
@@ -539,7 +543,8 @@ def _bipartite_diagnostics(
         if not queries or not targets:
             continue
         key = policy.dataset.similarity[constraint.key]
-        backend = resolve(
+        identifier = _constraint_id(constraint)
+        backend = (backends.get(identifier) if backends is not None else None) or resolve(
             constraint.metric,
             key.kind,
             len(data),

@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import bisect
 import functools
+import math
 from types import ModuleType
 from typing import TYPE_CHECKING, Callable, ClassVar, cast, Dict, Mapping, List, Optional, Sequence, Tuple
 
@@ -168,15 +170,39 @@ class MorganTanimoto(_ChemBackend):
     def __init__(self, radius: int = RADIUS_DEFAULT, bits: int = BITS_DEFAULT):
         self.radius = radius
         self.bits = bits
+        self._cache: Optional[
+            Tuple[
+                Tuple[Optional[str], ...],
+                Tuple[
+                    Dict[int, ExplicitBitVect],
+                    List[int],
+                    List[int],
+                    List[int],
+                    List[int],
+                    List[ExplicitBitVect],
+                ],
+            ]
+        ] = None
 
-    def _fingerprints(
+    def _prepared(
         self, values: Sequence[Optional[str]]
-    ) -> Tuple[Dict[int, ExplicitBitVect], List[int], List[int]]:
+    ) -> Tuple[
+        Dict[int, ExplicitBitVect],
+        List[int],
+        List[int],
+        List[int],
+        List[int],
+        List[ExplicitBitVect],
+    ]:
+        cache_key = tuple(values)
+        if self._cache is not None and self._cache[0] == cache_key:
+            return self._cache[1]
         Chem, generators = _rdkit()
         generator = generators.GetMorganGenerator(radius=self.radius, fpSize=self.bits)
         prints: Dict[int, ExplicitBitVect] = {}
         missing: List[int] = []
         unparsable: List[int] = []
+        ordered: List[Tuple[int, int, ExplicitBitVect]] = []
         for i, value in enumerate(values):
             molecule = Chem.MolFromSmiles(value) if value else None
             if molecule is None:
@@ -184,7 +210,21 @@ class MorganTanimoto(_ChemBackend):
                 if value:
                     unparsable.append(i)
                 continue
-            prints[i] = generator.GetFingerprint(standardise(Chem, molecule))
+            fp = generator.GetFingerprint(standardise(Chem, molecule))
+            prints[i] = fp
+            ordered.append((fp.GetNumOnBits(), i, fp))
+        ordered.sort(key=lambda item: (item[0], item[1]))
+        counts = [item[0] for item in ordered]
+        indices = [item[1] for item in ordered]
+        fps = [item[2] for item in ordered]
+        cached = (prints, missing, unparsable, counts, indices, fps)
+        self._cache = (cache_key, cached)
+        return cached
+
+    def _fingerprints(
+        self, values: Sequence[Optional[str]]
+    ) -> Tuple[Dict[int, ExplicitBitVect], List[int], List[int]]:
+        prints, missing, unparsable, _counts, _indices, _fps = self._prepared(values)
         return prints, missing, unparsable
 
     def pairs_above(
@@ -197,20 +237,40 @@ class MorganTanimoto(_ChemBackend):
     ) -> SimilarityResult:
         from rdkit import DataStructs
 
-        prints, missing, unparsable = self._fingerprints(values)
+        _prints, missing, unparsable, counts, indices, fps = self._prepared(values)
         collector = PairCollector(self.name, threshold, max_pairs)
-        present = list(prints)
-        for position, i in enumerate(present):
-            tail = present[position + 1 :]
-            if not tail:
-                break
-            sims = DataStructs.BulkTanimotoSimilarity(prints[i], [prints[j] for j in tail])
-            for j, sim in zip(tail, sims, strict=True):
+        total = len(fps)
+        bulk = DataStructs.BulkTanimotoSimilarity
+        use_bound = threshold > 0.0
+        for position in range(total - 1):
+            c_i = counts[position]
+            start = position + 1
+            if use_bound:
+                if c_i == 0:
+                    continue
+                max_count = c_i / threshold
+                if max_count >= counts[-1]:
+                    stop = total
+                else:
+                    stop = bisect.bisect_right(counts, math.floor(max_count), lo=start)
+                    while stop < total and c_i / counts[stop] >= threshold:
+                        stop += 1
+                if stop <= start:
+                    continue
+            else:
+                stop = total
+            i = indices[position]
+            sims = bulk(fps[position], fps[start:stop])
+            for offset, sim in enumerate(sims):
                 if sim >= threshold:
-                    collector.add(i, j, sim)
+                    j = indices[start + offset]
+                    if i < j:
+                        collector.add(i, j, sim)
+                    else:
+                        collector.add(j, i, sim)
         notes = [
             "Morgan/ECFP fingerprints of the desalted, neutral molecule, compared by Tanimoto; "
-            "computed over all pairs, so exact"
+            "exact, pruned by the Swamidass-Baldi popcount bound"
         ]
         if unparsable:
             notes.append(f"{len(unparsable)} entities hold SMILES that RDKit could not parse")
@@ -224,8 +284,8 @@ class MorganTanimoto(_ChemBackend):
             exactness=EXACT,
             threshold=threshold,
             pairs=collector.finish(),
-            missing=missing,
-            unparsable=unparsable,
+            missing=list(missing),
+            unparsable=list(unparsable),
             notes=notes,
             params={"radius": self.radius, "bits": self.bits},
         )
@@ -240,23 +300,35 @@ class MorganTanimoto(_ChemBackend):
     ) -> Dict[int, Optional[Neighbour]]:
         from rdkit import DataStructs
 
-        prints, _missing, _unparsable = self._fingerprints(values)
+        prints, _missing, _unparsable, _counts, _indices, _fps = self._prepared(values)
         key = (lambda index: str(order[index])) if order is not None else (lambda index: index)
         target_list = [
             i for i in sorted(set(int(t) for t in targets), key=key) if i in prints
         ]
+        target_fps = [prints[i] for i in target_list]
+        target_pos = {i: position for position, i in enumerate(target_list)}
+        bulk = DataStructs.BulkTanimotoSimilarity
         out: Dict[int, Optional[Neighbour]] = {}
         for raw in queries:
             query = int(raw)
             out[query] = None
-            if query not in prints:
+            query_fp = prints.get(query)
+            if query_fp is None or not target_list:
                 continue
-            pool = [i for i in target_list if i != query]
-            if not pool:
+            self_pos = target_pos.get(query)
+            if len(target_list) == 1 and self_pos is not None:
                 continue
-            sims = DataStructs.BulkTanimotoSimilarity(prints[query], [prints[i] for i in pool])
-            best = min(range(len(pool)), key=lambda position: (-sims[position], key(pool[position])))
-            out[query] = Neighbour(index=pool[best], similarity=float(sims[best]))
+            sims = bulk(query_fp, target_fps)
+            best_pos = -1
+            best_sim = -1.0
+            for position, sim in enumerate(sims):
+                if position == self_pos:
+                    continue
+                if sim > best_sim:
+                    best_sim = sim
+                    best_pos = position
+            if best_pos >= 0:
+                out[query] = Neighbour(index=target_list[best_pos], similarity=float(best_sim))
         return out
 
 
@@ -267,9 +339,17 @@ class CanonicalSmiles(_ChemBackend):
     exactness = EXACT
     emits = "classes"
 
+    def __init__(self) -> None:
+        self._cache: Optional[
+            Tuple[Tuple[Optional[str], ...], Tuple[List[Optional[str]], List[int], List[int]]]
+        ] = None
+
     def _canonical(
         self, values: Sequence[Optional[str]]
     ) -> Tuple[List[Optional[str]], List[int], List[int]]:
+        cache_key = tuple(values)
+        if self._cache is not None and self._cache[0] == cache_key:
+            return self._cache[1]
         Chem, _generators = _rdkit()
         out: List[Optional[str]] = []
         missing: List[int] = []
@@ -283,7 +363,9 @@ class CanonicalSmiles(_ChemBackend):
                     unparsable.append(i)
                 continue
             out.append(Chem.MolToSmiles(standardise(Chem, molecule), canonical=True))
-        return out, missing, unparsable
+        cached = (out, missing, unparsable)
+        self._cache = (cache_key, cached)
+        return cached
 
     def pairs_above(
         self,
@@ -311,8 +393,8 @@ class CanonicalSmiles(_ChemBackend):
             exactness=EXACT,
             threshold=threshold,
             groups=groups,
-            missing=missing,
-            unparsable=unparsable,
+            missing=list(missing),
+            unparsable=list(unparsable),
             notes=notes,
             params={"distinct_compounds": distinct},
         )
@@ -348,9 +430,17 @@ class RingSystems(_ChemBackend):
     exactness = EXACT
     emits = "classes"
 
+    def __init__(self) -> None:
+        self._cache: Optional[
+            Tuple[Tuple[Optional[str], ...], Tuple[List[Optional[str]], List[int], List[int]]]
+        ] = None
+
     def _scaffolds(
         self, values: Sequence[Optional[str]]
     ) -> Tuple[List[Optional[str]], List[int], List[int]]:
+        cache_key = tuple(values)
+        if self._cache is not None and self._cache[0] == cache_key:
+            return self._cache[1]
         Chem, _generators = _rdkit()
         out: List[Optional[str]] = []
         missing: List[int] = []
@@ -377,7 +467,9 @@ class RingSystems(_ChemBackend):
             out.append(framework)
             if framework is None:
                 missing.append(i)
-        return out, missing, unparsable
+        cached = (out, missing, unparsable)
+        self._cache = (cache_key, cached)
+        return cached
 
     def pairs_above(
         self,
@@ -416,8 +508,8 @@ class RingSystems(_ChemBackend):
             exactness=EXACT,
             threshold=threshold,
             groups=groups,
-            missing=missing,
-            unparsable=unparsable,
+            missing=list(missing),
+            unparsable=list(unparsable),
             notes=notes,
             params={"distinct_ring_system_sets": len(buckets)},
         )

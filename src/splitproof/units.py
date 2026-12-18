@@ -10,7 +10,7 @@ from .dataset import Dataset
 from .digest import digest
 from .errors import DataError, PolicyError, VacuousConstraint
 from .policy import Policy, SimilarityConstraint
-from .sim import DEFAULT_MAX_PAIRS, EXACTNESS_RANK, SimilarityResult, resolve
+from .sim import DEFAULT_MAX_PAIRS, EXACTNESS_RANK, SimilarityBackend, SimilarityResult, resolve
 
 
 class UnionFind:
@@ -212,6 +212,7 @@ def build(
     exact_max_n: int = 20000,
     max_pairs: int = DEFAULT_MAX_PAIRS,
     backend_overrides: Optional[Dict[str, str]] = None,
+    backends: Optional[Dict[str, SimilarityBackend]] = None,
 ) -> UnitGraph:
     size = len(data)
     union = UnionFind(size)
@@ -235,6 +236,8 @@ def build(
             values, key.kind, constraint.threshold, max_pairs=max_pairs
         )
         identifier = _constraint_id(constraint)
+        if backends is not None:
+            backends[identifier] = backend
         if size and len(result.missing) == size:
             raise VacuousConstraint(
                 f"every entity lacks a usable value for '{constraint.key}', so the constraint "

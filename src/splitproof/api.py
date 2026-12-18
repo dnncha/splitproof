@@ -17,7 +17,7 @@ from .assign import Assignment, DROPPED, FoldStat
 from .dataset import Dataset
 from .errors import DataError
 from .policy import Policy
-from .sim import DEFAULT_MAX_PAIRS
+from .sim import DEFAULT_MAX_PAIRS, SimilarityBackend
 from .units import UnitGraph
 
 DEFAULT_TOLERANCE = 0.1
@@ -96,12 +96,14 @@ def make_split(
     if max_drop is not None:
         policy = policy.with_max_drop(max_drop)
     loaded = _resolve_data(policy, data=data, data_path=data_path)
+    backends: Dict[str, SimilarityBackend] = {}
     graph = units_module.build(
         policy,
         loaded,
         exact_max_n=exact_max_n,
         max_pairs=max_pairs,
         backend_overrides=backend_overrides,
+        backends=backends,
     )
     if policy.scheme.kind == "bipartite":
         assignment = assign_module.assign_bipartite(policy, loaded, graph, tolerance=tolerance)
@@ -120,6 +122,7 @@ def make_split(
         exact_max_n=exact_max_n,
         skip_neighbours=skip_neighbours,
         backend_overrides=backend_overrides,
+        backends=backends,
     )
     certificate = cert_module.build(policy, loaded, graph, assignment, reports, diagnostics)
     return Outcome(
@@ -152,12 +155,14 @@ def audit(
         split_path=split_path,
         folds=folds,
     )
+    backends: Dict[str, SimilarityBackend] = {}
     graph = units_module.build(
         policy,
         loaded,
         exact_max_n=exact_max_n,
         max_pairs=max_pairs,
         backend_overrides=backend_overrides,
+        backends=backends,
     )
     assignment.stats = assign_module.describe(policy, loaded, assignment, graph)
     reports = evaluate_module.check(policy, loaded, assignment, graph)
@@ -168,6 +173,7 @@ def audit(
         exact_max_n=exact_max_n,
         skip_neighbours=skip_neighbours,
         backend_overrides=backend_overrides,
+        backends=backends,
     )
     certificate = cert_module.build(policy, loaded, graph, assignment, reports, diagnostics)
     certificate["audited"] = True
@@ -216,12 +222,14 @@ def verify(
         folds=folds,
         allow_dropped=allow_dropped,
     )
+    backends: Dict[str, SimilarityBackend] = {}
     graph = units_module.build(
         policy,
         loaded,
         exact_max_n=exact_max_n,
         max_pairs=max_pairs,
         backend_overrides=backend_overrides,
+        backends=backends,
     )
     _require_policy_drops(policy, loaded, assignment, graph)
     if set(assignment.dropped) != set(graph.dropped):
@@ -235,6 +243,7 @@ def verify(
         exact_max_n=exact_max_n,
         skip_neighbours=skip_neighbours,
         backend_overrides=backend_overrides,
+        backends=backends,
     )
     recomputed = cert_module.build(policy, loaded, graph, assignment, reports, diagnostics)
     return cert_module.verify(certificate, recomputed, reports)

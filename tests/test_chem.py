@@ -379,3 +379,89 @@ def test_the_salt_dictionary_is_parsed_once_however_many_molecules(monkeypatch):
     monkeypatch.setattr(SaltRemover.SaltRemover, "__init__", counting)
     CanonicalSmiles().pairs_above(["CCO", "CCN.Cl", "c1ccccc1"] * 50, "molecule", 1.0)
     assert len(built) == 1
+
+
+def test_tanimoto_bound_matches_bruteforce_and_reuses_cache(monkeypatch):
+    from rdkit import DataStructs
+
+    from splitproof.sim import chem
+    from splitproof.sim.chem import CanonicalSmiles
+
+    values = (
+        BENZODIAZEPINES
+        + PYRIDINES
+        + ALKANES
+        + list(REAL_DRUGS.values())
+        + ["C", "[Na+].[Cl-]", "O", "not-a-smiles", None]
+    )
+    backend = MorganTanimoto()
+    prints, missing, unparsable = backend._fingerprints(values)
+    present = list(prints)
+    for threshold in (0.0, 0.29, 0.5, 0.7, 0.8, 0.95, 1.0):
+        expected = []
+        for pos, i in enumerate(present):
+            tail = present[pos + 1 :]
+            if not tail:
+                break
+            sims = DataStructs.BulkTanimotoSimilarity(prints[i], [prints[j] for j in tail])
+            for j, sim in zip(tail, sims, strict=True):
+                if sim >= threshold:
+                    expected.append((i, j, float(sim)))
+        expected.sort()
+        actual = list(backend.pairs_above(values, "molecule", threshold).pairs)
+        assert actual == expected, threshold
+        assert missing == backend.pairs_above(values, "molecule", threshold).missing
+        assert unparsable == backend.pairs_above(values, "molecule", threshold).unparsable
+
+    order = [f"id-{len(values) - i:03d}" for i in range(len(values))]
+    queries = list(range(len(values)))
+    targets = list(range(0, len(values), 2))
+    expected_nn = {}
+    key = lambda idx: str(order[idx])
+    target_list = [i for i in sorted(set(targets), key=key) if i in prints]
+    for q in queries:
+        if q not in prints:
+            expected_nn[q] = None
+            continue
+        pool = [i for i in target_list if i != q]
+        if not pool:
+            expected_nn[q] = None
+            continue
+        sims = DataStructs.BulkTanimotoSimilarity(prints[q], [prints[i] for i in pool])
+        best = min(range(len(pool)), key=lambda pos: (-sims[pos], key(pool[pos])))
+        expected_nn[q] = (pool[best], float(sims[best]))
+    actual_nn = backend.nearest(values, "molecule", queries, targets, order=order)
+    for q in queries:
+        got = actual_nn[q]
+        assert (None if got is None else (got.index, got.similarity)) == expected_nn[q]
+
+    calls = 0
+    real_std = chem.standardise
+
+    def counting_std(chemistry, molecule):
+        nonlocal calls
+        calls += 1
+        return real_std(chemistry, molecule)
+
+    monkeypatch.setattr(chem, "standardise", counting_std)
+    mt = MorganTanimoto()
+    mt.pairs_above(values, "molecule", 0.8)
+    after_pairs = calls
+    mt.nearest(values, "molecule", queries, targets, order=order)
+    assert calls == after_pairs
+    mt.pairs_above(values + ["CCO"], "molecule", 0.8)
+    assert calls > after_pairs
+
+    calls = 0
+    cs = CanonicalSmiles()
+    cs.pairs_above(values, "molecule", 1.0)
+    after_pairs = calls
+    cs.nearest(values, "molecule", queries, targets, order=order)
+    assert calls == after_pairs
+
+    calls = 0
+    rs = RingSystems()
+    rs.pairs_above(values, "molecule", 1.0)
+    after_pairs = calls
+    rs.nearest(values, "molecule", queries, targets, order=order)
+    assert calls == after_pairs
