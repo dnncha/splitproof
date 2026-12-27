@@ -38,3 +38,12 @@ jobs:
           echo "$PWD/mmseqs/bin" >> "$GITHUB_PATH"
       - name: Full gate with MMseqs2 and chemistry
         run: PYTHON=$(command -v python) ./scripts/gate.sh
+      - name: End to end on real sequence identity
+        working-directory: examples
+        run: |
+          python -m splitproof.cli split proteins-identity.yaml --out id.csv --cert id.json
+          python -m splitproof.cli verify id.json --split id.csv
+          status=0
+          python -m splitproof.cli audit proteins-identity.yaml --split-column fold_random --json > audit.json || status=$?
+          test "$status" = 1
+          python -c 'import json; result = json.load(open("audit.json")); assert result["status"] == "violated" and result["ok"] is False'
