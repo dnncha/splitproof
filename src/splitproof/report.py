@@ -23,6 +23,9 @@ def summary(certificate: Dict[str, Any]) -> str:
         f"{entities} entities in {units.get('units', 0)} independent units; folds: {folds or 'none'}.",
         f"Constraint status: {STATUS_WORD.get(status, status)}.",
     ]
+    dropped = assignment.get("dropped")
+    if dropped:
+        lines.append(f"{entities - dropped} assigned, {dropped} dropped under the policy.")
     worst = _worst_neighbour(certificate)
     if worst is not None:
         key, value, with_neighbour, queries = worst
@@ -41,12 +44,14 @@ def summary(certificate: Dict[str, Any]) -> str:
         )
     for item in certificate.get("constraints", []):
         word = STATUS_WORD.get(item.get("status"), item.get("status"))
-        lines.append(f"- {item.get('description')}: {word}.")
+        detail = _violation_count(item)
+        lines.append(f"- {item.get('description')}: {word}{detail}.")
     largest = units.get("largest_unit_fraction")
-    if isinstance(largest, (int, float)) and largest >= 0.2:
+    bipartite = certificate.get("policy", {}).get("scheme", {}).get("kind") == "bipartite"
+    if not bipartite and isinstance(largest, (int, float)) and largest >= 0.2:
         lines.append(
-            f"Warning: the largest single unit holds {largest:.1%} of the data, so fold sizes are "
-            "constrained by homology, not by your requested fractions."
+            f"Warning: the largest single unit holds {largest:.1%} of the data. "
+            "Keeping it together can limit how closely fold sizes match the requested fractions."
         )
     for key, entry in (certificate.get("diagnostics", {}).get("keys") or {}).items():
         baseline = entry.get("nearest_neighbour_baseline") or {}
@@ -68,6 +73,24 @@ def summary(certificate: Dict[str, Any]) -> str:
                 f"p99 {distribution.get('p99')}, max {distribution.get('max')}."
             )
     return "\n".join(lines)
+
+
+def _violation_count(item: Dict[str, Any]) -> str:
+    if item.get("status") != VIOLATED:
+        return ""
+    fields = {
+        "disjoint": ("values_in_more_than_one_fold", "shared value"),
+        "similarity": ("cross_fold_pairs_at_or_above_threshold", "crossing pair"),
+        "temporal": ("items_after_the_cutoff_in_train", "cutoff violation"),
+    }
+    kind = item.get("kind")
+    if kind is None or kind not in fields:
+        return ""
+    field, noun = fields[kind]
+    count = (item.get("measured") or {}).get(field)
+    if count is None:
+        return ""
+    return f" ({count} {noun}{'' if count == 1 else 's'})"
 
 
 def _max_unusable_count(certificate: Dict[str, Any]) -> int:

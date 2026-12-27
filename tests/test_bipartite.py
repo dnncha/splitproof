@@ -103,6 +103,7 @@ def test_bipartite_audit_catches_cold_axis_leakage():
     rows = _dti_rows()
     policy = Policy.from_dict(_dti_policy())
     leaking_folds = ["train" if i % 4 != 0 else "cold_ligand" for i in range(len(rows))]
+    leaking_folds[-1] = "cold_target"
     audited = splitproof.audit(policy, data=rows, folds=leaking_folds)
     assert not audited.ok
     assert audited.certificate["status"] == "violated"

@@ -149,12 +149,18 @@ def audit(
     backend_overrides: Optional[Dict[str, str]] = None,
 ) -> Outcome:
     loaded = _resolve_data(policy, data=data, data_path=data_path)
+    allow_dropped = (
+        any(c.on_span == "drop" for c in policy.temporal_constraints)
+        or policy.max_drop is not None
+    )
     assignment = load_assignment(
         loaded,
         split_column=split_column,
         split_path=split_path,
         folds=folds,
+        allow_dropped=allow_dropped,
     )
+    assign_module.check_bipartite_folds(policy, assignment.folds)
     backends: Dict[str, SimilarityBackend] = {}
     graph = units_module.build(
         policy,
@@ -164,6 +170,9 @@ def audit(
         backend_overrides=backend_overrides,
         backends=backends,
     )
+    _require_policy_drops(policy, loaded, assignment, graph)
+    if set(assignment.dropped) != set(graph.dropped):
+        graph = units_module.with_dropped(policy, loaded, graph, assignment.dropped)
     assignment.stats = assign_module.describe(policy, loaded, assignment, graph)
     reports = evaluate_module.check(policy, loaded, assignment, graph)
     diagnostics = evaluate_module.diagnostics(
@@ -206,47 +215,21 @@ def verify(
         else cert_module.read(Path(certificate_path))
     )
     policy = cert_module.policy_from(certificate)
-    if data is not None:
-        loaded = _resolve_data(policy, data=data, data_path=data_path)
-    else:
-        target = data_path or _recorded_source(certificate)
-        loaded = dataset_module.load_for(policy, target)
-    allow_dropped = (
-        any(c.on_span == "drop" for c in policy.temporal_constraints)
-        or policy.max_drop is not None
-    )
-    assignment = load_assignment(
-        loaded,
-        split_column=split_column,
-        split_path=split_path,
-        folds=folds,
-        allow_dropped=allow_dropped,
-    )
-    backends: Dict[str, SimilarityBackend] = {}
-    graph = units_module.build(
+    if data is None and data_path is None:
+        data_path = _recorded_source(certificate)
+    outcome = audit(
         policy,
-        loaded,
+        data=data,
+        data_path=data_path,
+        split_path=split_path,
+        split_column=split_column,
+        folds=folds,
         exact_max_n=exact_max_n,
         max_pairs=max_pairs,
-        backend_overrides=backend_overrides,
-        backends=backends,
-    )
-    _require_policy_drops(policy, loaded, assignment, graph)
-    if set(assignment.dropped) != set(graph.dropped):
-        graph = units_module.with_dropped(policy, loaded, graph, assignment.dropped)
-    assignment.stats = assign_module.describe(policy, loaded, assignment, graph)
-    reports = evaluate_module.check(policy, loaded, assignment, graph)
-    diagnostics = evaluate_module.diagnostics(
-        policy,
-        loaded,
-        assignment,
-        exact_max_n=exact_max_n,
         skip_neighbours=skip_neighbours,
         backend_overrides=backend_overrides,
-        backends=backends,
     )
-    recomputed = cert_module.build(policy, loaded, graph, assignment, reports, diagnostics)
-    return cert_module.verify(certificate, recomputed, reports)
+    return cert_module.verify(certificate, outcome.certificate, outcome.reports)
 
 
 def _require_policy_drops(
@@ -478,28 +461,39 @@ class SplitproofCV:
     def get_n_splits(self, X: Optional[Any] = None, y: Optional[Any] = None, groups: Optional[Any] = None) -> int:
         if self.policy.scheme.kind == "kfold":
             return self.policy.scheme.folds
-        if self.policy.scheme.kind == "holdout":
+        if self.policy.scheme.kind in {"holdout", "bipartite"}:
             return 1
+        if X is not None:
+            return len(self._build(X, count_only=True).assignment.folds)
         if self.outcome_ is not None:
             return len(self.outcome_.assignment.folds)
-        return 0
+        raise DataError("Pass X to count the independent units before the first leave-unit-out split.")
 
-    def split(
-        self, X: Any, y: Optional[Any] = None, groups: Optional[Any] = None
-    ) -> Iterator[Tuple[np.ndarray[Any, np.dtype[np.intp]], np.ndarray[Any, np.dtype[np.intp]]]]:
-        outcome = make_split(
+    def _build(self, X: Any, *, count_only: bool = False) -> Outcome:
+        return make_split(
             self.policy,
             data=X,
             tolerance=self.tolerance,
             exact_max_n=self.exact_max_n,
             max_pairs=self.max_pairs,
             max_drop=self.max_drop,
-            skip_neighbours=self.skip_neighbours,
+            skip_neighbours=count_only or self.skip_neighbours,
             backend_overrides=self.backend_overrides,
         )
+
+    def split(
+        self, X: Any, y: Optional[Any] = None, groups: Optional[Any] = None
+    ) -> Iterator[Tuple[np.ndarray[Any, np.dtype[np.intp]], np.ndarray[Any, np.dtype[np.intp]]]]:
+        self.outcome_ = None
+        if self.policy.scheme.kind == "holdout" and "train" not in self.policy.scheme.fractions:
+            raise DataError(
+                "SplitproofCV needs a holdout fold named 'train'.",
+                remedy="Rename the training fold or use make_split and select the indices explicitly.",
+            )
+        outcome = self._build(X)
         self.outcome_ = outcome
         members = outcome.assignment.fold_members()
-        if self.policy.scheme.kind == "holdout" and "train" in members:
+        if self.policy.scheme.kind in {"holdout", "bipartite"}:
             train = np.asarray(members["train"], dtype=np.intp)
             test = np.asarray(
                 sorted(i for fold, idx in members.items() if fold != "train" for i in idx),

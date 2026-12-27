@@ -22,6 +22,8 @@ splitproof is a Python CLI and MCP server for ML researchers in computational bi
 
 Exit codes: `0` clean, `1` declared constraint violated (or `--require-exact` failed on `satisfied_unproven`), `2` usage/data/policy/verification error, `3` infeasible split (e.g. `GIANT_UNIT`). Every command accepts `--json`.
 
+For bipartite audits, include a train fold and at least one held-out row for each axis. A double_cold row counts for both. Audit enforces the same mandatory temporal drops and optional max_drop budget as verify. Supply the original budget when auditing a split produced with --max-drop.
+
 ## Backends and exactness
 
 - `identity` (MMseqs2, requires `mmseqs` on PATH): `heuristic` -> clean status is `satisfied_unproven`
@@ -36,7 +38,7 @@ Exit codes: `0` clean, `1` declared constraint violated (or `--require-exact` fa
 
 - "proven" (`satisfied`) means an exhaustive backend compared every pair on the constraints declared in the policy, with zero absent or unparsable rows on those keys. It makes no claim about undeclared constraints or threshold choice.
 - k-mer Jaccard is never called sequence identity.
-- Not implemented in 0.2.0: 3D structural similarity (Foldseek/pocket). Now supported in 0.2.0: opt-in bridge-entity dropping (`--max-drop`), in-memory DataFrame API (`splitproof.split`, `SplitproofCV`), 2D bipartite interaction splits (`scheme.kind: bipartite`), `balanced_accuracy`/`roc_auc` baselines, and GitHub Action (`action.yml`).
+- Not implemented in 0.2.1: 3D structural similarity (Foldseek/pocket). Supported since 0.2.0: opt-in bridge-entity dropping (`--max-drop`), in-memory DataFrame API (`splitproof.split`, `SplitproofCV`), 2D bipartite interaction splits (`scheme.kind: bipartite`), `balanced_accuracy`/`roc_auc` baselines, and GitHub Action (`action.yml`).
 
 ## Documentation
 

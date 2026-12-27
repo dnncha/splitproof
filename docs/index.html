@@ -221,13 +221,13 @@
         "name": "splitproof",
         "applicationCategory": "DeveloperApplication",
         "operatingSystem": "Linux, macOS, Windows",
-        "softwareVersion": "0.2.0",
+        "softwareVersion": "0.2.1",
         "description": "Build, audit, and re-verify leakage-free train/test splits for biological and chemical datasets, with verifiable JSON certificates and a stdio MCP server.",
         "url": "https://dnncha.github.io/splitproof/",
         "codeRepository": "https://github.com/dnncha/splitproof",
         "license": "https://www.apache.org/licenses/LICENSE-2.0",
         "programmingLanguage": "Python",
-        "dateModified": "2026-12-06",
+        "dateModified": "2026-12-27",
         "author": {
           "@type": "Person",
           "name": "Donncha O'Toole"
@@ -275,10 +275,10 @@
           },
           {
             "@type": "Question",
-            "name": "What is not implemented in splitproof 0.2.0?",
+            "name": "What is not implemented in splitproof 0.2.1?",
             "acceptedAnswer": {
               "@type": "Answer",
-              "text": "splitproof 0.2.0 does not yet implement 3D structural similarity (such as Foldseek or pocket metrics). Opt-in bridge-entity dropping (--max-drop), an in-memory DataFrame API with SplitproofCV, 2D bipartite interaction splits, imbalanced classification baselines, and a reusable GitHub Action are all supported in 0.2.0."
+              "text": "splitproof 0.2.1 does not yet implement 3D structural similarity (such as Foldseek or pocket metrics). Opt-in bridge-entity dropping (--max-drop), an in-memory DataFrame API with SplitproofCV, 2D bipartite interaction splits, imbalanced classification baselines, and a reusable GitHub Action are all supported in 0.2.1."
             }
           }
         ]
@@ -402,6 +402,13 @@ splitproof verify splitproof.cert.json --split split.csv</code></pre>
         and never calls k-mer Jaccard sequence identity.
       </div>
 
+      <h3>Check an existing split</h3>
+      <p>Run <code>splitproof audit policy.yaml --split split.csv --report leakage.md</code>.
+        The summary counts crossing pairs, shared group values, cutoff violations and dropped rows.
+        The report includes examples. If you built the split with <code>--max-drop</code>, pass the same budget to audit.</p>
+      <p>For two-axis splits, include <code>train</code> and hold out at least one row on each axis.
+        A <code>double_cold</code> row counts for both. <code>SplitproofCV</code> trains once on
+        <code>train</code> and tests on the combined held-out rows.</p>
       <h3>Diagnostics emitted on every split and audit</h3>
       <ul>
         <li><strong>Nearest-neighbour similarity distribution:</strong> min, median, p90, p99, and max similarity from held-out rows to the reference fold.</li>
@@ -477,7 +484,7 @@ args = ["mcp"]</code></pre>
         Reads CSV, TSV, FASTA, and Parquet (<code>splitproof[parquet]</code>). Only empty or whitespace-only cells are
         missing; literal strings like <code>NA</code>, <code>None</code>, and <code>Null</code> stay valid group names.
       </p>
-      <h3>Not implemented in 0.2.0</h3>
+      <h3>Not implemented in 0.2.1</h3>
       <ul>
         <li>3D structural similarity (Foldseek or pocket similarity)</li>
       </ul>
@@ -498,8 +505,8 @@ args = ["mcp"]</code></pre>
         <dt>How does splitproof handle untrusted certificates?</dt>
         <dd>Backends accept only allowlisted numeric parameters from policies so a certificate cannot pick an executable path. During <code>verify</code>, recorded dataset paths outside the working directory are refused unless <code>--data</code> is passed explicitly, and MCP output paths are confined to the current working directory. Certificates are integrity anchors rather than cryptographic signatures.</dd>
 
-        <dt>What is not implemented in splitproof 0.2.0?</dt>
-        <dd>splitproof 0.2.0 does not yet implement 3D structural similarity (such as Foldseek or pocket metrics). Opt-in bridge-entity dropping (<code>--max-drop</code>), an in-memory DataFrame API with <code>SplitproofCV</code>, 2D bipartite interaction splits, imbalanced classification baselines, and a reusable GitHub Action are all supported in 0.2.0.</dd>
+        <dt>What is not implemented in splitproof 0.2.1?</dt>
+        <dd>splitproof 0.2.1 does not yet implement 3D structural similarity (such as Foldseek or pocket metrics). Opt-in bridge-entity dropping (<code>--max-drop</code>), an in-memory DataFrame API with <code>SplitproofCV</code>, 2D bipartite interaction splits, imbalanced classification baselines, and a reusable GitHub Action are all supported in 0.2.1.</dd>
       </dl>
     </section>
   </main>
@@ -515,7 +522,7 @@ args = ["mcp"]</code></pre>
         <a href="https://github.com/dnncha/splitproof/blob/main/CHANGELOG.md">Changelog</a>
         <a href="https://github.com/dnncha/splitproof/blob/main/LICENSE">Apache-2.0</a>
       </div>
-      <div>splitproof v0.2.0 &middot; A <a href="https://bunsen.science/">Bunsen</a> tool &middot; Last updated: 6 December 2026</div>
+      <div>splitproof v0.2.1 &middot; A <a href="https://bunsen.science/">Bunsen</a> tool &middot; Last updated: 27 December 2026</div>
     </div>
   </footer>
 </body>

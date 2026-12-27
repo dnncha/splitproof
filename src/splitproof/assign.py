@@ -88,6 +88,25 @@ def _targets(policy: Policy, assignable: int, fold_names: Sequence[str]) -> Dict
     return {name: int(round(policy.scheme.fractions[name] * assignable)) for name in fold_names}
 
 
+def check_bipartite_folds(policy: Policy, folds: Sequence[str], *, generated: bool = False) -> None:
+    if policy.scheme.kind != "bipartite":
+        return
+    present = set(folds)
+    allowed = policy.scheme.fold_names
+    unknown = sorted(present.difference(allowed))
+    missing = [
+        axis.name for axis in policy.scheme.axes
+        if not present.intersection({f"cold_{axis.name}", "double_cold"})
+    ]
+    if unknown or "train" not in present or missing:
+        error = InfeasibleSplit if generated else DataError
+        raise error(
+            f"invalid bipartite folds {sorted(present)}: expected train and held-out rows for each axis",
+            remedy=f"Use only {allowed}. A double_cold row counts towards both axes.",
+            details={"folds": sorted(present), "unknown": unknown, "axes_without_holdout": missing},
+        )
+
+
 def assign_bipartite(
     policy: Policy, data: Dataset, graph: UnitGraph, *, tolerance: float = 0.1
 ) -> Assignment:
@@ -145,12 +164,7 @@ def assign_bipartite(
         fold_of[i] = quadrant
         counts[quadrant] = counts.get(quadrant, 0) + 1
     active_folds = sorted(counts, key=fold_order)
-    if len(active_folds) < 2 or "train" not in counts:
-        raise InfeasibleSplit(
-            f"bipartite split produced only fold(s) {active_folds}",
-            remedy="Adjust test_fraction on the axes or check that both axes have multiple units.",
-            details={"folds": active_folds, "counts": counts},
-        )
+    check_bipartite_folds(policy, active_folds, generated=True)
     return Assignment(fold_of=fold_of, folds=active_folds, stats=[], dropped=dropped)
 
 

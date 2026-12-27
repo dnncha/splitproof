@@ -91,6 +91,7 @@ TOOLS: List[Dict[str, Any]] = [
             "data": _prop("string", "Optional dataset path overriding dataset.path in the policy."),
             "split_column": _prop("string", "Column name inside the dataset file containing fold assignments."),
             "split": _prop("string", "Path to a two-column id,fold CSV or TSV file."),
+            "max_drop": _prop("number", "Allow existing __dropped__ rows within this count or fraction, overriding policy.max_drop."),
             "cert": _prop("string", "Optional output path inside the working directory to save the audit certificate JSON."),
             "report": _prop("string", "Optional output path inside the working directory to write a Markdown leakage report."),
             "skip_neighbours": _prop("boolean", "Skip nearest-neighbour similarity and 1-NN baseline diagnostics for faster runs."),
@@ -185,6 +186,7 @@ def _summarise(certificate: Dict[str, Any], extra: Optional[Dict[str, Any]] = No
         "status": certificate["status"],
         "summary": report_module.summary(certificate),
         "folds": certificate["assignment"]["stats"],
+        "dropped": certificate["assignment"]["dropped"],
         "units": certificate["units"],
         "constraints": certificate["constraints"],
         "diagnostics": certificate["diagnostics"],
@@ -276,6 +278,9 @@ def _do_split(arguments: Dict[str, Any]) -> Dict[str, Any]:
 
 def _do_audit(arguments: Dict[str, Any]) -> Dict[str, Any]:
     policy = Policy.load(Path(_required(arguments, "policy")))
+    raw_max_drop = _optional_max_drop(arguments, "max_drop")
+    if raw_max_drop is not None:
+        policy = policy.with_max_drop(raw_max_drop)
     outcome = api.audit(
         policy,
         data_path=_optional_path(arguments, "data"),

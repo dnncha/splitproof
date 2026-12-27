@@ -6,6 +6,21 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 Policy schema (`splitproof: 1`) and certificate schema (`schema: 1`) are versioned
 and may evolve before `1.0.0`.
 
+## [0.2.1] - 2026-12-27
+
+### Fixed
+
+- Bipartite audits and verification reject unknown quadrants, absent training rows and missing holdouts on either axis. Sparse splits can still use just train and double_cold.
+- SplitproofCV keeps held-out quadrants out of training, requires a train fold for holdouts and counts leave-unit-out splits from the supplied data.
+- Audit and verification share assignment validation. Both enforce mandatory temporal exclusions and the declared budget for additional drops.
+
+### Added
+
+- Audit accepts the original drop budget through CLI `--max-drop` and MCP `max_drop`. Summaries quantify violations and dropped rows.
+- The Morgan Tanimoto backend skips pairs outside the popcount bound and reuses computed state.
+
+Use the original release to verify older certificates. To issue a 0.2.1 certificate for an existing assignment, run `splitproof audit policy.yaml --split split.csv --cert audit.json`.
+
 ## [0.2.0] - 2026-12-06
 
 ### Added

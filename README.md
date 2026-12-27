@@ -185,8 +185,8 @@ $ splitproof audit examples/proteins.yaml --split-column fold_random
 240 entities in 6 independent units; folds: test=74, train=166.
 Constraint status: VIOLATED.
 Worst held-out similarity to the reference fold: 0.87013 on sequence:kmer_jaccard@0.4 (74 of 74 held-out items have any neighbour).
-- no pair above kmer_jaccard 0.4 on 'sequence' may cross folds: VIOLATED.
-- no value of 'donor_id' may appear in more than one fold: VIOLATED.
+- no pair above kmer_jaccard 0.4 on 'sequence' may cross folds: VIOLATED (217 crossing pairs).
+- no value of 'donor_id' may appear in more than one fold: VIOLATED (6 shared values).
 Similarity baseline on sequence:kmer_jaccard@0.4: spearman=0.881475 over 74 held-out items. Report any model score next to this one.
 Held-out items' nearest reference similarity on sequence:kmer_jaccard@0.4: median 0.630189, p99 0.792531, max 0.87013.
 ```
@@ -330,13 +330,25 @@ for train_idx, test_idx in cv.split(df):
     ...
 ```
 
+For holdout and bipartite policies, the adapter yields one split. It uses the fold named
+`train` for training and pools the other assigned rows for testing. To score each quadrant
+separately, use `outcome.indices("cold_ligand")`, for example. For leave-unit-out, call
+`cv.get_n_splits(df)` to count the units before splitting.
+
 ## Breaking giant homology components (`--max-drop`)
 
 Single-linkage clustering on real protein or medicinal-chemistry datasets can chain into one oversized component (`GIANT_UNIT`). Pass `--max-drop 0.05` (or an integer count like `--max-drop 20`, or set `max_drop` in the policy) to opt in to dropping minimal bridge entities:
 
 - Uses iterative Tarjan articulation-point detection (choosing the cut-vertex that minimises the largest resulting component) with deterministic highest-degree fallback.
 - Preserves the **zero cross-fold leakage guarantee** across all kept entities.
-- Records every dropped entity (`__dropped__`) in the split and enforces the declared `max_drop` budget during `splitproof verify`.
+- Records every dropped entity (`__dropped__`) in the split and enforces the declared `max_drop` budget during both `splitproof audit` and `splitproof verify`.
+
+Keep every ID in the assignment file. When the budget came from a command-line override,
+pass the same budget to audit, for example `splitproof audit policy.yaml --split split.csv --max-drop 0.05`.
+The MCP tool `splitproof_audit` accepts `max_drop` too. Verification reads the budget from
+the certificate. The budget limits the count of discretionary exclusions. It does not
+prove why a particular row was removed. Rows excluded by `on_span: drop` are mandatory
+and counted separately from that budget.
 
 ## 2D / bipartite interaction splits (`scheme.kind: bipartite`)
 
@@ -351,6 +363,10 @@ scheme:
 ```
 
 `splitproof` verifies zero leakage across the cold boundary of each axis independently (`{train, cold_target}` vs `{cold_ligand, double_cold}` for ligands; `{train, cold_ligand}` vs `{cold_target, double_cold}` for targets).
+
+A bipartite audit requires `train` and a cold side for each axis. Either single-axis
+quadrant can be absent if `double_cold` is present. Unknown names such as `test` are
+rejected because they do not identify which axis was held out.
 
 ## CI / GitHub Action
 
@@ -378,7 +394,9 @@ Not yet implemented (tracked in [NET.md](NET.md)):
 Crossing counts separate fold names with `|` and encode literal `%` and `|` in names as `%25`
 and `%7C`. Regenerate certificates that recorded crossing counts under the old ambiguous keys.
 
-v0.2.0 ([CHANGELOG.md](CHANGELOG.md)). Policy schema (`splitproof: 1`) and certificate schema (`schema: 1`) are versioned and may evolve before `1.0`.
+Verification compares the Splitproof version as well as the measurements. Use the original release for historical certificates, or re-audit the assignment to issue a fresh certificate.
+
+v0.2.1 ([CHANGELOG.md](CHANGELOG.md)). Policy schema (`splitproof: 1`) and certificate schema (`schema: 1`) are versioned and may evolve before `1.0`.
 
 - Citation metadata: [CITATION.cff](CITATION.cff)
 - Security and threat model: [SECURITY.md](SECURITY.md)

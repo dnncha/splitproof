@@ -5,8 +5,8 @@ type: software
 authors:
   - family-names: "O'Toole"
     given-names: Donncha
-version: 0.2.0
-date-released: "2026-12-06"
+version: 0.2.1
+date-released: "2026-12-27"
 license: Apache-2.0
 repository-code: https://github.com/dnncha/splitproof
 url: https://dnncha.github.io/splitproof/

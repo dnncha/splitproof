@@ -179,6 +179,11 @@ def build_parser() -> argparse.ArgumentParser:
     audit.add_argument("--split", type=Path, default=None, help="two-column id,fold CSV or TSV file")
     audit.add_argument("--cert", type=Path, default=None, help="write the audit measurements as a certificate JSON")
     audit.add_argument("--report", type=Path, default=None, help="write a Markdown leakage report to this path")
+    audit.add_argument(
+        "--max-drop",
+        default=None,
+        help="allow existing __dropped__ rows within this count or fraction, overriding policy.max_drop",
+    )
     audit.set_defaults(handler=_cmd_audit)
 
     verify = subparsers.add_parser(
@@ -284,6 +289,7 @@ def _cmd_split(args: argparse.Namespace) -> int:
         "certificate": str(args.cert),
         "report": str(args.report) if args.report else None,
         "folds": outcome.certificate["assignment"]["stats"],
+        "dropped": outcome.certificate["assignment"]["dropped"],
         "units": outcome.certificate["units"],
         "constraints": outcome.certificate["constraints"],
         "diagnostics": outcome.certificate["diagnostics"],
@@ -293,6 +299,8 @@ def _cmd_split(args: argparse.Namespace) -> int:
 
 def _cmd_audit(args: argparse.Namespace) -> int:
     policy = Policy.load(args.policy)
+    if args.max_drop is not None:
+        policy = policy.with_max_drop(args.max_drop)
     outcome = api.audit(
         policy,
         data_path=args.data,
@@ -312,6 +320,7 @@ def _cmd_audit(args: argparse.Namespace) -> int:
         "status": outcome.certificate["status"],
         "summary": report_module.summary(outcome.certificate),
         "folds": outcome.certificate["assignment"]["stats"],
+        "dropped": outcome.certificate["assignment"]["dropped"],
         "units": outcome.certificate["units"],
         "constraints": outcome.certificate["constraints"],
         "diagnostics": outcome.certificate["diagnostics"],
