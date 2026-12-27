@@ -134,3 +134,10 @@ def test_published_group_scores_match_the_allocator():
             row = rows[case.name]
             assert identity(case) == row["id"]
             assert list(score(case, splitproof(case))) == row["scores"]["splitproof"]
+
+
+def test_benchmark_tables_match_the_published_reports():
+    from benchmarks.headline import ROOT, benchmark_tables
+
+    methods = (ROOT / "benchmarks" / "README.md").read_text()
+    assert methods == benchmark_tables(methods)

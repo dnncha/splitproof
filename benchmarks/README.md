@@ -29,7 +29,7 @@ PYTHONPATH=src python -m benchmarks.discovery --suite dev --compare docs/benchma
 PYTHONPATH=src python -m benchmarks.predict --evaluate --compare docs/benchmarks/activity.json --save accuracy.json
 ```
 
-With `--compare`, exit 0 means at least one improvement and no losses, 3 means a tie and 1 means a regression or failed run. Use the saved trial as the next reference only if you kept it. Regenerate the first README section with `python benchmarks/headline.py` after refreshing the reports. The test suite checks its position and numbers.
+With `--compare`, exit 0 means at least one improvement and no losses, 3 means a tie and 1 means a regression or failed run. Use the saved trial as the next reference only if you kept it. Regenerate the first README section and all four detailed tables with `python benchmarks/headline.py` after refreshing the reports. The test suite checks its position and numbers.
 
 - Group comparisons reject a missing or duplicated row, an empty fold, any shared group or a rise in either error on any case. A fingerprint covers the suite version, case name, seed, folds, groups and labels in row order. The core install suffices with `--candidate-only`. The shell wrapper checks the published 0.3.0 wheel digest and runs it separately against the same cases.
 - Discovery compares sparse misses, extras and reference pairs crossing folds separately at each threshold. A discovered pair crossing folds fails the run. Regression errors describe task difficulty and do not enter this acceptance rule.
@@ -89,7 +89,7 @@ For each partition we fit a fresh ExtraTrees regressor (64 trees, seed 7) in eac
 
 | Dataset | Random RMSE | Sparse ≥ 0.50 | Sparse ≥ 0.65 | Sparse ≥ 0.80 |
 | --- | ---: | ---: | ---: | ---: |
-| ESOL | 0.663 | 0.764 | 0.711 | 0.678 |
+| ESOL | 0.663 | 0.764 | 0.691 | 0.678 |
 | FreeSolv | 1.245 | 1.602 | 1.328 | 1.300 |
 
 The random splits had lower error while sharing many more neighbours. Each split tests a different generalisation task. These are CV scores only. The raw reports also include mean absolute errors.

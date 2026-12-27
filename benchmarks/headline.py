@@ -72,7 +72,50 @@ was {gap("splitproof"):.2f} percentage points for Splitproof, {gap("StratifiedKF
 """
 
 
+def benchmark_tables(text):
+    grouped = [read(name) for name in ("dev", "holdout", "fresh", "har")]
+    activity = read("activity")
+
+    def balance(report, key):
+        rows = list(report["cases"].values())
+        return " / ".join(f"{mean(row['scores'][key][i] for row in rows):.4%}" for i in (1, 2))
+
+    def line(*cells):
+        return "| " + " | ".join(map(str, cells)) + " |"
+
+    tables = [[], [], [], []]
+    for key in ("splitproof", "reference", "GroupKFold", "StratifiedGroupKFold", "StratifiedKFold"):
+        name = {"splitproof": "Splitproof " + grouped[0]["version"],
+                "reference": "Splitproof " + grouped[0]["reference_version"]}.get(key, key)
+        tables[0].append(line(name, *(balance(report, key) for report in grouped)))
+    for name in ("ESOL", "FreeSolv"):
+        report = read(name.lower())
+        errors = [report["random"]["rmse"]]
+        for threshold in ("0.5", "0.65", "0.8"):
+            row = report["cases"][threshold]
+            pairs = [f"{row[key]['missed']} / {row[key]['extra']}" for key in ("2048", "8192", "65536", "sparse")]
+            tables[1].append(line(name, threshold, row["sparse"]["reference"], *pairs,
+                                  row["random_crossing"], row["sparse"]["crossing"]))
+            errors.append(row["sparse"]["rmse"])
+        tables[2].append(line(name, *(f"{value:.3f}" for value in errors)))
+    models = ("1-NN", "linear", "rbf")
+    test = [activity["test_correct"][key] / activity["test"] for key in models]
+    for key, row in activity["methods"].items():
+        cv = [row["correct"][model] / activity["train"] for model in models]
+        gap = mean(100 * abs(a - b) for a, b in zip(cv, test, strict=True))
+        tables[3].append(line("Splitproof" if key == "splitproof" else key,
+                              *(f"{v:.2%}" for v in cv), row["leaks"], f"{gap:.2f}"))
+    tables[3].append(line("**External test**", *(f"**{v:.2%}**" for v in test), "**0**", "—"))
+    sections = text.split("\n\n")
+    indices = [i for i, section in enumerate(sections) if section.startswith("| ")]
+    for i, table in zip(indices, tables, strict=True):
+        sections[i] = "\n".join(sections[i].splitlines()[:2] + table)
+    return "\n\n".join(sections)
+
+
 if __name__ == "__main__":
     path = ROOT / "README.md"
     text = path.read_text()
     path.write_text(text[:text.index("## Benchmark")] + headline() + "\n" + text[text.index("## Quickstart"):])
+    methods = ROOT / "benchmarks" / "README.md"
+    methods.write_text(benchmark_tables(methods.read_text()))
