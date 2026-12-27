@@ -1,46 +1,62 @@
-# splitproof
+# Splitproof
 
 <!-- mcp-name: io.github.dnncha/splitproof -->
 
-[![CI](https://github.com/dnncha/splitproof/actions/workflows/test.yml/badge.svg)](https://github.com/dnncha/splitproof/actions/workflows/test.yml)
-[![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
-[![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue.svg)](pyproject.toml)
-[![M8ven Score](https://m8ven.ai/badge/mcp/dnncha-splitproof-2kzzfn?v=767648afc92bdbf758dd0b48ecc8ae35)](https://m8ven.ai/mcp/dnncha-splitproof-2kzzfn?s=readme)
+Build and audit train/test splits that keep related samples together. Every split comes with a certificate you can verify against the original data.
 
-Build, audit, and re-verify leakage-free train/test splits for biological and chemical datasets, with a JSON certificate anyone can recompute from scratch. Built for ML researchers in computational biology and chemistry, benchmark maintainers, and coding agents.
+## Benchmark
+
+**13.6% less class drift than StratifiedGroupKFold, with no shared groups.**
+We ran all five methods on the same 60 new synthetic datasets. Class drift measures how
+far each fold’s class mix moves from the full dataset. Size error measures how far
+folds are from equal size. Lower is better in every column.
+
+| Splitter | Mean class drift | Mean size error | Cases with shared groups |
+| --- | ---: | ---: | ---: |
+| **Splitproof 0.4.0** | **3.88%** | **0.64%** | **0** |
+| Splitproof 0.3.0 | 4.28% | 0.64% | 0 |
+| StratifiedGroupKFold | 4.49% | 3.32% | 0 |
+| GroupKFold | 12.07% | 1.17% | 0 |
+| StratifiedKFold (ignores groups) | 0.76% | 0.37% | 60 |
+
+**Molecular neighbours.** On [FreeSolv](docs/benchmarks/freesolv.json), the opt-in
+`sparse_tanimoto` backend made **0 pair errors** against exhaustive Morgan feature comparisons
+at three thresholds. Counting misses and extra pairs separately at each threshold,
+the default 2,048-bit fingerprint made 26 errors. The 8,192-bit and 65,536-bit
+options made 3 and 0 respectively.
+
+**Prediction on new people.** On [UCI activity recognition](docs/benchmarks/activity.json),
+the classifier selected with Splitproof scored **96.20%** on 9 unseen people.
+Across three classifiers, the average gap between cross-validation and test accuracy
+was 1.64 percentage points for Splitproof, 4.63 for row-wise StratifiedKFold,
+1.94 for GroupKFold and 1.55 for StratifiedGroupKFold.
+
+[Methods and reproduction commands](benchmarks/README.md) · [Per-case scores](docs/benchmarks/fresh.json) · [All results](docs/benchmarks)
 
 ## Quickstart
 
-Three commands to install `splitproof`, build a certified split on the bundled example, and re-verify every measurement from scratch:
+Try the bundled example with Python 3.10 or later.
 
 ```sh
-git clone https://github.com/dnncha/splitproof.git && cd splitproof && pip install .
-splitproof split examples/proteins.yaml
+git clone https://github.com/dnncha/splitproof.git
+cd splitproof
+python -m pip install .
+splitproof split examples/proteins.yaml --out split.csv --cert splitproof.cert.json
 splitproof verify splitproof.cert.json --split split.csv
 ```
 
-To audit the random split column in that same file (exits `1` with crossing pairs and a 1-NN baseline):
+Now audit the random split in the same data. The command exits with code 1 because
+217 similar pairs and six donor groups cross the train/test boundary.
 
 ```sh
 splitproof audit examples/proteins.yaml --split-column fold_random
 ```
 
-Assignment files have two columns for the entity ID and fold. For a header, use `id` or
-the dataset's ID column name, followed by `fold`, `split`, or `set`.
+For your own data, run `splitproof init data.csv`, edit `policy.yaml` to say what
+must stay together, then run `splitproof split policy.yaml`. For chemistry install
+`python -m pip install '.[chem]'`. For Parquet use `python -m pip install '.[parquet]'`.
 
-On your own CSV, TSV, FASTA, or Parquet file, run `splitproof init data.csv` to draft a starter `policy.yaml`, review and edit the constraints, then run `splitproof split policy.yaml`. Install chemistry backends with `pip install '.[chem]'` (RDKit) and Parquet support with `pip install '.[parquet]'`.
-
-## Compare grouped splitters
-
-On 60 held-out generated cases, 0.3.0 cut mean class drift from 6.87% to 3.63%
-with identical size error on every case and zero shared groups. StratifiedGroupKFold
-averaged 4.08% drift on those cases and beat Splitproof on the development average.
-[See the independent scorer, UCI results and per-case data](benchmarks/README.md).
-
-```sh
-python -m pip install -e '.[benchmark]'
-bash benchmarks/compare.sh dev --save dev.json
-```
+[Write a policy](#how-it-works) · [Use Python and scikit-learn](#python-dataframe-api--scikit-learn-integration) · [Read a certificate](#the-certificate-and-verification) · [Choose a backend](#backends-and-formats)
 
 ## What splitproof found on public benchmarks
 
@@ -291,12 +307,27 @@ Drop [`agent/SKILL.md`](agent/SKILL.md) into your agent's skill directory for fu
 
 ## Backends and formats
 
+Assignment files have two columns for entity ID and fold. The header accepts `id` or the dataset’s ID column name followed by `fold`, `split` or `set`.
+
+For molecular neighbours, the default `tanimoto` backend uses 2,048 bits. To compare sparse Morgan fingerprints without folding them into that fixed width, add the following constraint to a policy with a molecule key called `structure`. Choose a threshold that fits your task.
+
+```yaml
+constraints:
+  - kind: similarity
+    key: structure
+    metric: tanimoto
+    backend: sparse_tanimoto
+    threshold: 0.65
+```
+
+Both backends accept `params: {radius: 2}`. Only fixed-width fingerprints accept `bits`. Changing representation can change the split. The certificate records which backend ran.
+
 | metric | backend | needs | exactness |
 | --- | --- | --- | --- |
 | `identity` | MMseqs2 | `mmseqs` on `PATH` | `heuristic` |
 | `kmer_jaccard` | exact sparse Jaccard (`n <= --exact-max-n`, default 20,000) | core install | `exact` |
 | `kmer_jaccard` | MinHash LSH (`n > --exact-max-n`) | core install | `lower_bound` |
-| `tanimoto` | RDKit Morgan fingerprints (desalted, neutralised) | `splitproof[chem]` | `exact` |
+| `tanimoto` | RDKit Morgan fingerprints, fixed-width or `sparse_tanimoto` | `splitproof[chem]` | `exact` |
 | `ring_systems` | canonical ring-system set over RDKit | `splitproof[chem]` | `exact` |
 | `canonical_smiles` | RDKit canonical SMILES (desalted, neutralised) | `splitproof[chem]` | `exact` |
 | `exact_duplicate` | normalised equality | core install | `exact` |
@@ -403,12 +434,17 @@ Not yet implemented (tracked in [NET.md](NET.md)):
 
 ## Status, citation, and license
 
+[![CI](https://github.com/dnncha/splitproof/actions/workflows/test.yml/badge.svg)](https://github.com/dnncha/splitproof/actions/workflows/test.yml)
+[![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
+[![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue.svg)](pyproject.toml)
+[![M8ven Score](https://m8ven.ai/badge/mcp/dnncha-splitproof-2kzzfn?v=767648afc92bdbf758dd0b48ecc8ae35)](https://m8ven.ai/mcp/dnncha-splitproof-2kzzfn?s=readme)
+
 Crossing counts separate fold names with `|` and encode literal `%` and `|` in names as `%25`
 and `%7C`. Regenerate certificates that recorded crossing counts under the old ambiguous keys.
 
-Verification compares Splitproof and backend versions as well as the measurements. The checked-in example certificate uses Splitproof 0.3.0 and SciPy 1.18.1. The quickstart creates a certificate with your installed versions. Use the original release for historical certificates, or re-audit the assignment to issue a fresh certificate.
+Verification compares Splitproof and backend versions as well as the measurements. The checked-in example certificate uses Splitproof 0.4.0 and SciPy 1.18.1. The quickstart creates a certificate with your installed versions. Use the original release for historical certificates, or re-audit the assignment to issue a fresh certificate.
 
-v0.3.0 ([CHANGELOG.md](CHANGELOG.md)). Policy schema (`splitproof: 1`) and certificate schema (`schema: 1`) are versioned and may evolve before `1.0`.
+v0.4.0 ([CHANGELOG.md](CHANGELOG.md)). Policy schema (`splitproof: 1`) and certificate schema (`schema: 1`) are versioned and may evolve before `1.0`.
 
 - Citation metadata: [CITATION.cff](CITATION.cff)
 - Security and threat model: [SECURITY.md](SECURITY.md)

@@ -36,7 +36,7 @@ def cases(suite):
                 yield Case(f"har-{k}-{seed}", seed, k, groups, labels)
         return
     for i in range(60):
-        seed = (1000 if suite == "dev" else 9000) + i
+        seed = {"dev": 1000, "holdout": 9000, "fresh": 17000}[suite] + i
         rng = random.Random(seed)
         if i < 20:
             family, k, n = "small", 2 + i % 2, rng.randint(6, 8)
@@ -183,7 +183,7 @@ def compare(current, previous):
 
 def main():
     parser = argparse.ArgumentParser(description="Score group-preserving k-fold splits independently.")
-    parser.add_argument("--suite", choices=["dev", "holdout", "har"], default="dev")
+    parser.add_argument("--suite", choices=["dev", "holdout", "fresh", "har"], default="dev")
     parser.add_argument("--save", type=Path)
     parser.add_argument("--compare", type=Path)
     parser.add_argument("--candidate-only", action="store_true")

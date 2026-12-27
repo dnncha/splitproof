@@ -33,6 +33,7 @@ Gate: `scripts/gate.sh` adds the real MMseqs2 suite and end-to-end checks.
 | inner | Bridge-entity dropping (`max_drop`) | `pytest -q tests/test_bridge_drop.py` | inner, gate | under 1 s | dumbbell articulation cuts, row-order invariance, budget enforcement, tamper refusal |
 | inner | In-memory DataFrame API and `SplitproofCV` | `pytest -q tests/test_dataframe_api.py` | inner, gate | under 1 s | Arrow, pandas/Polars/AnnData duck types, columnar/records, in-memory verify, k-fold CV |
 | inner | 2D bipartite interaction splits | `pytest -q tests/test_bipartite.py` | inner, gate | under 1 s | 4-quadrant cold-axis separation, audit violation detection, row-order invariance, policy checks |
+| inner | Published benchmarks and README | `python -m pytest tests/test_discovery.py tests/test_benchmark.py` | inner, gate | 2 s | Checks the first README section against saved scores, sparse similarity, out-of-fold predictions with the benchmark extra, and regression rules |
 
 ## Risk surfaces
 

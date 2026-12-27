@@ -1,0 +1,60 @@
+{
+  "schema": "activity-v1",
+  "sha256": "c00b803081a5c797cd5e4b83700a9810b38d53d9d84e01917e090e1fdbc81031",
+  "sklearn": "1.7.2",
+  "version": "0.4.0",
+  "train": 7352,
+  "methods": {
+    "splitproof": {
+      "leaks": 0,
+      "size": 0.0078346028,
+      "drift": 0.0140866823,
+      "correct": {
+        "1-NN": 6450,
+        "linear": 6891,
+        "rbf": 6916
+      },
+      "selected": "rbf"
+    },
+    "GroupKFold": {
+      "leaks": 0,
+      "size": 0.0291893362,
+      "drift": 0.0255737892,
+      "correct": {
+        "1-NN": 6406,
+        "linear": 6877,
+        "rbf": 6908
+      },
+      "selected": "rbf"
+    },
+    "StratifiedGroupKFold": {
+      "leaks": 0,
+      "size": 0.0299510337,
+      "drift": 0.0154660787,
+      "correct": {
+        "1-NN": 6397,
+        "linear": 6928,
+        "rbf": 6952
+      },
+      "selected": "rbf"
+    },
+    "StratifiedKFold": {
+      "leaks": 21,
+      "size": 0.0001632209,
+      "drift": 0.000730298,
+      "correct": {
+        "1-NN": 7121,
+        "linear": 7261,
+        "rbf": 7259
+      },
+      "selected": "linear"
+    }
+  },
+  "test": 2947,
+  "subjects": 9,
+  "test_correct": {
+    "1-NN": 2589,
+    "linear": 2841,
+    "rbf": 2835
+  }
+}

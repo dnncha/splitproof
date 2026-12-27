@@ -66,7 +66,7 @@
       "status": "satisfied"
     }
   ],
-  "created": "2026-12-27T14:07:56+00:00",
+  "created": "2026-12-27T14:24:00+00:00",
   "dataset": {
     "digest": "sha256:ee6f7f5294593cba55ebed4fcd8a33de0ace7ea96e04d8001628072889fb205b",
     "entities": 240,
@@ -151,7 +151,7 @@
   },
   "splitproof": {
     "schema": 1,
-    "version": "0.3.0"
+    "version": "0.4.0"
   },
   "status": "satisfied",
   "units": {

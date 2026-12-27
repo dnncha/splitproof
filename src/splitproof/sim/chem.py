@@ -22,7 +22,9 @@ if TYPE_CHECKING:
     from rdkit.Chem import Mol
     from rdkit.Chem.MolStandardize.rdMolStandardize import LargestFragmentChooser, Uncharger
     from rdkit.Chem.SaltRemover import SaltRemover as SaltStripper
-    from rdkit.DataStructs import ExplicitBitVect
+    from rdkit.DataStructs import ExplicitBitVect, SparseBitVect
+
+    Fingerprint = ExplicitBitVect | SparseBitVect
 
 RADIUS_DEFAULT = 2
 BITS_DEFAULT = 2048
@@ -167,6 +169,8 @@ class MorganTanimoto(_ChemBackend):
     exactness = EXACT
     policy_params: ClassVar[Mapping[str, BackendParameter]] = {"radius": (int, 0, 8), "bits": (int, 32, 65536)}
 
+    sparse = False
+
     def __init__(self, radius: int = RADIUS_DEFAULT, bits: int = BITS_DEFAULT):
         self.radius = radius
         self.bits = bits
@@ -174,12 +178,12 @@ class MorganTanimoto(_ChemBackend):
             Tuple[
                 Tuple[Optional[str], ...],
                 Tuple[
-                    Dict[int, ExplicitBitVect],
+                    Dict[int, Fingerprint],
                     List[int],
                     List[int],
                     List[int],
                     List[int],
-                    List[ExplicitBitVect],
+                    List[Fingerprint],
                 ],
             ]
         ] = None
@@ -187,22 +191,23 @@ class MorganTanimoto(_ChemBackend):
     def _prepared(
         self, values: Sequence[Optional[str]]
     ) -> Tuple[
-        Dict[int, ExplicitBitVect],
+        Dict[int, Fingerprint],
         List[int],
         List[int],
         List[int],
         List[int],
-        List[ExplicitBitVect],
+        List[Fingerprint],
     ]:
         cache_key = tuple(values)
         if self._cache is not None and self._cache[0] == cache_key:
             return self._cache[1]
         Chem, generators = _rdkit()
         generator = generators.GetMorganGenerator(radius=self.radius, fpSize=self.bits)
-        prints: Dict[int, ExplicitBitVect] = {}
+        fingerprint = generator.GetSparseFingerprint if self.sparse else generator.GetFingerprint
+        prints: Dict[int, Fingerprint] = {}
         missing: List[int] = []
         unparsable: List[int] = []
-        ordered: List[Tuple[int, int, ExplicitBitVect]] = []
+        ordered: List[Tuple[int, int, Fingerprint]] = []
         for i, value in enumerate(values):
             molecule = Chem.MolFromSmiles(value) if value else None
             if molecule is None:
@@ -210,7 +215,7 @@ class MorganTanimoto(_ChemBackend):
                 if value:
                     unparsable.append(i)
                 continue
-            fp = generator.GetFingerprint(standardise(Chem, molecule))
+            fp = fingerprint(standardise(Chem, molecule))
             prints[i] = fp
             ordered.append((fp.GetNumOnBits(), i, fp))
         ordered.sort(key=lambda item: (item[0], item[1]))
@@ -223,7 +228,7 @@ class MorganTanimoto(_ChemBackend):
 
     def _fingerprints(
         self, values: Sequence[Optional[str]]
-    ) -> Tuple[Dict[int, ExplicitBitVect], List[int], List[int]]:
+    ) -> Tuple[Dict[int, Fingerprint], List[int], List[int]]:
         prints, missing, unparsable, _counts, _indices, _fps = self._prepared(values)
         return prints, missing, unparsable
 
@@ -272,6 +277,12 @@ class MorganTanimoto(_ChemBackend):
             "Morgan/ECFP fingerprints of the desalted, neutral molecule, compared by Tanimoto; "
             "exact, pruned by the Swamidass-Baldi popcount bound"
         ]
+        params: Dict[str, object] = {"radius": self.radius}
+        if self.sparse:
+            params["representation"] = "sparse Morgan bits"
+            notes.append("uses sparse Morgan bit identifiers without folding into a fixed-width fingerprint")
+        else:
+            params["bits"] = self.bits
         if unparsable:
             notes.append(f"{len(unparsable)} entities hold SMILES that RDKit could not parse")
         absent = len(missing) - len(unparsable)
@@ -287,7 +298,7 @@ class MorganTanimoto(_ChemBackend):
             missing=list(missing),
             unparsable=list(unparsable),
             notes=notes,
-            params={"radius": self.radius, "bits": self.bits},
+            params=params,
         )
 
     def nearest(
@@ -330,6 +341,16 @@ class MorganTanimoto(_ChemBackend):
             if best_pos >= 0:
                 out[query] = Neighbour(index=target_list[best_pos], similarity=float(best_sim))
         return out
+
+
+@register("sparse_tanimoto")
+class SparseMorganTanimoto(MorganTanimoto):
+    name = "sparse_tanimoto"
+    policy_params: ClassVar[Mapping[str, BackendParameter]] = {"radius": (int, 0, 8)}
+    sparse = True
+
+    def __init__(self, radius: int = RADIUS_DEFAULT):
+        super().__init__(radius=radius)
 
 
 @register("canonical_smiles")

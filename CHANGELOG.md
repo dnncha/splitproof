@@ -6,6 +6,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 Policy schema (`splitproof: 1`) and certificate schema (`schema: 1`) are versioned
 and may evolve before `1.0.0`.
 
+## [0.4.0] - 2026-12-27
+
+- Added `sparse_tanimoto` as an opt-in RDKit backend. The default 2,048-bit representation stays unchanged.
+- Refined class balance with a second choice for each exchange size and a final search of up to four groups per side. Labelled assignments may change. Replay older certificates with the version that created them.
+- Added independent molecular pair checks, downstream regression and classification, 60 new grouped cases and a README comparison generated from published scores.
+
 ## [0.3.0] - 2026-12-27
 
 - Added a reproducible grouped cross-validation benchmark with three scikit-learn comparisons, an exhaustive small-case size oracle, UCI activity counts and per-case regression checks.

@@ -375,16 +375,21 @@ def _balance_bundles(
         shape = tuple(sorted(ordered[pos].label_counts.items()))
         pools[placement[pos]].setdefault(shape, {})[pos] = None
 
-    def candidates(name: str, residual: Dict[str, int]) -> Dict[int, Tuple[int, ...]]:
-        """Keep one surplus-heavy choice per size using power-of-two gaps instead of a cubic search."""
-        positions = sorted(p for group in pools[name].values() for p in islice(reversed(group), 3))
+    BundleChoices = Dict[int, List[Tuple[int, ...]]]
+
+    def candidates(name: str, residual: Dict[str, int], stage: int) -> BundleChoices:
+        """Sample bundles with power-of-two gaps and retain both ends of the label distribution on refinement."""
+        positions = sorted(p for group in pools[name].values() for p in islice(reversed(group), 4 if stage == 2 else 3))
         lean = {p: sum(residual[key] * value for key, value in ordered[p].label_counts.items())
                 for p in positions}
         best: Dict[int, Tuple[int, Tuple[int, ...]]] = {}
+        opposite: Dict[int, Tuple[int, Tuple[int, ...]]] = {}
 
         def consider(size: int, value: int, bundle: Tuple[int, ...]) -> None:
             if size not in best or (value, bundle) > best[size]:
                 best[size] = value, bundle
+            if stage and (size not in opposite or (value, bundle) < opposite[size]):
+                opposite[size] = value, bundle
 
         for index, pos in enumerate(positions):
             size = ordered[pos].size
@@ -399,32 +404,49 @@ def _balance_bundles(
                 while index + step + gap < len(positions):
                     last = positions[index + step + gap]
                     consider(total + ordered[last].size, value + lean[last], (pos, other, last))
+                    if stage == 2:
+                        jump = 1
+                        while index + step + gap + jump < len(positions):
+                            tail = positions[index + step + gap + jump]
+                            consider(total + ordered[last].size + ordered[tail].size,
+                                     value + lean[last] + lean[tail], (pos, other, last, tail))
+                            jump *= 2
                     gap *= 2
                 step *= 2
-        return {size: bundle for size, (_, bundle) in best.items()}
+        result = {size: [bundle] for size, (_, bundle) in best.items()}
+        for size, (_, bundle) in opposite.items():
+            if result[size][0] != bundle:
+                result[size].append(bundle)
+        return result
 
     refresh = list(fold_names)
     residuals: Dict[str, Dict[str, int]] = {}
-    options: Dict[str, Dict[int, Tuple[int, ...]]] = {}
+    options: Dict[str, BundleChoices] = {}
+    stage = 0
     while True:
         for name in refresh:
             residuals[name] = {key: n * label_counts[name].get(key, 0) - counts[name] * total
                                for key, total in totals.items()}
-            options[name] = candidates(name, residuals[name])
+            options[name] = candidates(name, residuals[name], stage)
         best_gain = 0
         choice = None
         for index, first in enumerate(fold_names):
             for second in fold_names[index + 1:]:
                 left, right = residuals[first], residuals[second]
                 for size in sorted(options[first].keys() & options[second].keys()):
-                    outgoing, incoming = options[first][size], options[second][size]
-                    gain = 0
-                    for key in totals:
-                        delta = n * (sum(ordered[p].label_counts.get(key, 0) for p in incoming)
-                                     - sum(ordered[p].label_counts.get(key, 0) for p in outgoing))
-                        gain += abs(left[key]) + abs(right[key]) - abs(left[key] + delta) - abs(right[key] - delta)
-                    if gain > best_gain:
-                        best_gain, choice = gain, (first, second, outgoing, incoming)
+                    for outgoing in options[first][size]:
+                        for incoming in options[second][size]:
+                            gain = 0
+                            for key in totals:
+                                delta = n * (sum(ordered[p].label_counts.get(key, 0) for p in incoming)
+                                             - sum(ordered[p].label_counts.get(key, 0) for p in outgoing))
+                                gain += abs(left[key]) + abs(right[key]) - abs(left[key] + delta) - abs(right[key] - delta)
+                            if gain > best_gain:
+                                best_gain, choice = gain, (first, second, outgoing, incoming)
+        if choice is None and stage < 2:
+            stage += 1
+            refresh = list(fold_names)
+            continue
         if choice is None:
             return
         first, second, outgoing, incoming = choice

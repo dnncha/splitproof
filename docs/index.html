@@ -221,7 +221,7 @@
         "name": "splitproof",
         "applicationCategory": "DeveloperApplication",
         "operatingSystem": "Linux, macOS, Windows",
-        "softwareVersion": "0.3.0",
+        "softwareVersion": "0.4.0",
         "description": "Build, audit, and re-verify leakage-free train/test splits for biological and chemical datasets, with verifiable JSON certificates and a stdio MCP server.",
         "url": "https://dnncha.github.io/splitproof/",
         "codeRepository": "https://github.com/dnncha/splitproof",
@@ -275,10 +275,10 @@
           },
           {
             "@type": "Question",
-            "name": "What is not implemented in splitproof 0.3.0?",
+            "name": "What is not implemented in splitproof 0.4.0?",
             "acceptedAnswer": {
               "@type": "Answer",
-              "text": "splitproof 0.3.0 does not yet implement 3D structural similarity (such as Foldseek or pocket metrics). Opt-in bridge-entity dropping (--max-drop), an in-memory DataFrame API with SplitproofCV, 2D bipartite interaction splits, imbalanced classification baselines, and a reusable GitHub Action are all supported in 0.3.0."
+              "text": "splitproof 0.4.0 does not yet implement 3D structural similarity (such as Foldseek or pocket metrics). Opt-in bridge-entity dropping (--max-drop), an in-memory DataFrame API with SplitproofCV, 2D bipartite interaction splits, imbalanced classification baselines, and a reusable GitHub Action are all supported in 0.4.0."
             }
           }
         ]
@@ -333,27 +333,38 @@ splitproof verify splitproof.cert.json --split split.csv</code></pre>
     </section>
 
     <section id="comparison">
-      <h2>How well do grouped splitters balance folds?</h2>
-      <p>On 60 held-out generated cases, Splitproof 0.3.0 reduced class drift in 44 cases
-        and tied the previous release in 16. Fold size error stayed the same in every case.</p>
+      <h2>13.6% less class drift than StratifiedGroupKFold</h2>
+      <p>Across 60 new synthetic datasets, Splitproof improved class balance in 25 cases and tied
+        version 0.3.0 in 35. Every fold kept its size and every group stayed together.</p>
       <div style="overflow-x:auto">
         <table>
-          <thead><tr><th>Method</th><th>Mean size error</th><th>Mean class drift</th><th>Cases with leakage</th></tr></thead>
+          <thead><tr><th>Method</th><th>Mean size error</th><th>Mean class drift</th><th>Cases with shared groups</th></tr></thead>
           <tbody>
-            <tr><td>Splitproof 0.3.0</td><td>0.54%</td><td>3.63%</td><td>0</td></tr>
-            <tr><td>Splitproof 0.2.1</td><td>0.54%</td><td>6.87%</td><td>0</td></tr>
-            <tr><td>GroupKFold</td><td>1.12%</td><td>11.33%</td><td>0</td></tr>
-            <tr><td>StratifiedGroupKFold</td><td>2.61%</td><td>4.08%</td><td>0</td></tr>
-            <tr><td>StratifiedKFold</td><td>0.40%</td><td>0.71%</td><td>60</td></tr>
+            <tr><td>Splitproof 0.4.0</td><td>0.64%</td><td>3.88%</td><td>0</td></tr>
+            <tr><td>Splitproof 0.3.0</td><td>0.64%</td><td>4.28%</td><td>0</td></tr>
+            <tr><td>StratifiedGroupKFold</td><td>3.32%</td><td>4.49%</td><td>0</td></tr>
+            <tr><td>GroupKFold</td><td>1.17%</td><td>12.07%</td><td>0</td></tr>
+            <tr><td>StratifiedKFold</td><td>0.37%</td><td>0.76%</td><td>60</td></tr>
           </tbody>
         </table>
       </div>
       <p>Lower is better. Size error measures how far fold shares differ from equal sizes.
         Class drift measures how far each fold’s label mix differs from the dataset, weighted by row count.
-        The last method ignores groups. StratifiedGroupKFold had the lowest class drift among group-aware methods on development.</p>
+        The last method ignores groups.</p>
+      <h3>Which neighbours crossed folds?</h3>
+      <p>On <a href="benchmarks/freesolv.json">FreeSolv</a> and <a href="benchmarks/esol.json">ESOL</a>,
+        sparse Morgan fingerprints matched every exhaustive pair decision at three thresholds, as did
+        65,536-bit fingerprints. At 0.50 on FreeSolv, shuffled KFold separated 653 of 796 reference pairs.
+        Splitproof with <code>sparse_tanimoto</code> separated none. Regression RMSE rose from 1.245 to 1.602.</p>
+      <h3>How close was cross-validation to test accuracy?</h3>
+      <p>On <a href="benchmarks/activity.json">UCI activity recognition</a>, all three grouped methods
+        selected the same classifier. It scored 96.20% on nine unseen people. Across three models,
+        StratifiedGroupKFold came closest to test accuracy at 1.55 percentage points on average,
+        followed by Splitproof at 1.64, GroupKFold at 1.94 and row-wise stratification at 4.63.</p>
       <p><a href="https://github.com/dnncha/splitproof/tree/main/benchmarks">Reproduce the comparison</a>
-        or download the scores for <a href="benchmarks/dev.json">development</a>,
-        <a href="benchmarks/holdout.json">held-out cases</a> and <a href="benchmarks/har.json">UCI activity data</a>.</p>
+        or download the scores for <a href="benchmarks/fresh.json">fresh cases</a>,
+        <a href="benchmarks/dev.json">development</a>, <a href="benchmarks/holdout.json">previous holdout</a>
+        and <a href="benchmarks/har.json">UCI activity counts</a>.</p>
     </section>
 
     <section id="proof">
@@ -509,7 +520,7 @@ args = ["mcp"]</code></pre>
         Reads CSV, TSV, FASTA, and Parquet (<code>splitproof[parquet]</code>). Only empty or whitespace-only cells are
         missing; literal strings like <code>NA</code>, <code>None</code>, and <code>Null</code> stay valid group names.
       </p>
-      <h3>Not implemented in 0.3.0</h3>
+      <h3>Not implemented in 0.4.0</h3>
       <ul>
         <li>3D structural similarity (Foldseek or pocket similarity)</li>
       </ul>
@@ -530,8 +541,8 @@ args = ["mcp"]</code></pre>
         <dt>How does splitproof handle untrusted certificates?</dt>
         <dd>Backends accept only allowlisted numeric parameters from policies so a certificate cannot pick an executable path. During <code>verify</code>, recorded dataset paths outside the working directory are refused unless <code>--data</code> is passed explicitly, and MCP output paths are confined to the current working directory. Certificates are integrity anchors rather than cryptographic signatures.</dd>
 
-        <dt>What is not implemented in splitproof 0.3.0?</dt>
-        <dd>splitproof 0.3.0 does not yet implement 3D structural similarity (such as Foldseek or pocket metrics). Opt-in bridge-entity dropping (<code>--max-drop</code>), an in-memory DataFrame API with <code>SplitproofCV</code>, 2D bipartite interaction splits, imbalanced classification baselines, and a reusable GitHub Action are all supported in 0.3.0.</dd>
+        <dt>What is not implemented in splitproof 0.4.0?</dt>
+        <dd>splitproof 0.4.0 does not yet implement 3D structural similarity (such as Foldseek or pocket metrics). Opt-in bridge-entity dropping (<code>--max-drop</code>), an in-memory DataFrame API with <code>SplitproofCV</code>, 2D bipartite interaction splits, imbalanced classification baselines, and a reusable GitHub Action are all supported in 0.4.0.</dd>
       </dl>
     </section>
   </main>
@@ -547,7 +558,7 @@ args = ["mcp"]</code></pre>
         <a href="https://github.com/dnncha/splitproof/blob/main/CHANGELOG.md">Changelog</a>
         <a href="https://github.com/dnncha/splitproof/blob/main/LICENSE">Apache-2.0</a>
       </div>
-      <div>splitproof v0.3.0 &middot; A <a href="https://bunsen.science/">Bunsen</a> tool &middot; Last updated: 27 December 2026</div>
+      <div>splitproof v0.4.0 &middot; A <a href="https://bunsen.science/">Bunsen</a> tool &middot; Last updated: 27 December 2026</div>
     </div>
   </footer>
 </body>
