@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "splitproof"
-version = "0.2.1"
+version = "0.3.0"
 description = "Build, audit, and re-verify leakage-free train/test splits for biological and chemical data."
 readme = "README.md"
 requires-python = ">=3.10"
@@ -44,6 +44,7 @@ classifiers = [
 dependencies = ["numpy>=1.22", "scipy>=1.8", "PyYAML>=6.0"]
 
 [project.optional-dependencies]
+benchmark = ["scikit-learn==1.7.2"]
 chem = ["rdkit>=2023.3"]
 parquet = ["pyarrow>=12.0"]
 dev = ["pytest>=7.4", "hypothesis>=6.100", "ruff==0.8.6", "mypy==2.4.1", "types-PyYAML", "mutmut==3.8.1"]

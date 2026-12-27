@@ -38,7 +38,7 @@ For bipartite audits, include a train fold and at least one held-out row for eac
 
 - "proven" (`satisfied`) means an exhaustive backend compared every pair on the constraints declared in the policy, with zero absent or unparsable rows on those keys. It makes no claim about undeclared constraints or threshold choice.
 - k-mer Jaccard is never called sequence identity.
-- Not implemented in 0.2.1: 3D structural similarity (Foldseek/pocket). Supported since 0.2.0: opt-in bridge-entity dropping (`--max-drop`), in-memory DataFrame API (`splitproof.split`, `SplitproofCV`), 2D bipartite interaction splits (`scheme.kind: bipartite`), `balanced_accuracy`/`roc_auc` baselines, and GitHub Action (`action.yml`).
+- Not implemented in 0.3.0: 3D structural similarity (Foldseek/pocket). Supported since 0.2.0: opt-in bridge-entity dropping (`--max-drop`), in-memory DataFrame API (`splitproof.split`, `SplitproofCV`), 2D bipartite interaction splits (`scheme.kind: bipartite`), `balanced_accuracy`/`roc_auc` baselines, and GitHub Action (`action.yml`).
 
 ## Documentation
 

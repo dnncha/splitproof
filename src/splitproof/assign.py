@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import bisect
 import hashlib
+from itertools import islice
 import re
 from dataclasses import dataclass, field
 from typing import Dict, List, Optional, Sequence, Tuple
@@ -344,18 +345,96 @@ def _improve(
     targets: Dict[str, int],
     shares: Dict[str, float],
 ) -> None:
-    """Repair what the greedy pass misses: first fold sizes, then label balance.
-
-    The greedy pass places the largest units first and never revisits them, so it
-    can miss a packing that exists: sizes 13, 13, 13, 8, 3, 2, 2, 2, 1 at 7:2:7 put
-    13 in a fold whose target is 7. It also balances labels only when two folds tie
-    exactly on size, which almost never happens, so 20 singletons of two labels came
-    out 7:3 in one fold. Sizes are repaired first and labels only by swapping units of
-    equal size, so requested fractions are never traded for label balance.
-    """
     _improve_sizes(fold_names, ordered, placement, fold_of, counts, unit_counts, label_counts, targets)
     if shares:
         _improve_labels(fold_names, ordered, placement, fold_of, counts, unit_counts, label_counts, targets, shares)
+        _balance_bundles(fold_names, ordered, placement, fold_of, counts, unit_counts, label_counts)
+
+
+def _balance_bundles(
+    fold_names: Sequence[str],
+    ordered: Sequence[Unit],
+    placement: Dict[int, str],
+    fold_of: Dict[int, str],
+    counts: Dict[str, int],
+    unit_counts: Dict[str, int],
+    label_counts: Dict[str, Dict[str, int]],
+) -> None:
+    """Exchange equal row totals only when weighted class drift strictly decreases."""
+    if len({unit.size for unit in ordered}) <= 1:
+        return
+    totals = {label: sum(row.get(label, 0) for row in label_counts.values())
+              for label in sorted({key for row in label_counts.values() for key in row})}
+    n = sum(counts.values())
+    if len(totals) < 2:
+        return
+
+    Shape = Tuple[Tuple[str, int], ...]
+    pools: Dict[str, Dict[Shape, Dict[int, None]]] = {name: {} for name in fold_names}
+    for pos in reversed(range(len(ordered))):
+        shape = tuple(sorted(ordered[pos].label_counts.items()))
+        pools[placement[pos]].setdefault(shape, {})[pos] = None
+
+    def candidates(name: str, residual: Dict[str, int]) -> Dict[int, Tuple[int, ...]]:
+        """Keep one surplus-heavy choice per size using power-of-two gaps instead of a cubic search."""
+        positions = sorted(p for group in pools[name].values() for p in islice(reversed(group), 3))
+        lean = {p: sum(residual[key] * value for key, value in ordered[p].label_counts.items())
+                for p in positions}
+        best: Dict[int, Tuple[int, Tuple[int, ...]]] = {}
+
+        def consider(size: int, value: int, bundle: Tuple[int, ...]) -> None:
+            if size not in best or (value, bundle) > best[size]:
+                best[size] = value, bundle
+
+        for index, pos in enumerate(positions):
+            size = ordered[pos].size
+            consider(size, lean[pos], (pos,))
+            step = 1
+            while index + step < len(positions):
+                other = positions[index + step]
+                total = size + ordered[other].size
+                value = lean[pos] + lean[other]
+                consider(total, value, (pos, other))
+                gap = 1
+                while index + step + gap < len(positions):
+                    last = positions[index + step + gap]
+                    consider(total + ordered[last].size, value + lean[last], (pos, other, last))
+                    gap *= 2
+                step *= 2
+        return {size: bundle for size, (_, bundle) in best.items()}
+
+    refresh = list(fold_names)
+    residuals: Dict[str, Dict[str, int]] = {}
+    options: Dict[str, Dict[int, Tuple[int, ...]]] = {}
+    while True:
+        for name in refresh:
+            residuals[name] = {key: n * label_counts[name].get(key, 0) - counts[name] * total
+                               for key, total in totals.items()}
+            options[name] = candidates(name, residuals[name])
+        best_gain = 0
+        choice = None
+        for index, first in enumerate(fold_names):
+            for second in fold_names[index + 1:]:
+                left, right = residuals[first], residuals[second]
+                for size in sorted(options[first].keys() & options[second].keys()):
+                    outgoing, incoming = options[first][size], options[second][size]
+                    gain = 0
+                    for key in totals:
+                        delta = n * (sum(ordered[p].label_counts.get(key, 0) for p in incoming)
+                                     - sum(ordered[p].label_counts.get(key, 0) for p in outgoing))
+                        gain += abs(left[key]) + abs(right[key]) - abs(left[key] + delta) - abs(right[key] - delta)
+                    if gain > best_gain:
+                        best_gain, choice = gain, (first, second, outgoing, incoming)
+        if choice is None:
+            return
+        first, second, outgoing, incoming = choice
+        refresh = [first, second]
+        for bundle, destination in ((outgoing, second), (incoming, first)):
+            for position in bundle:
+                shape = tuple(sorted(ordered[position].label_counts.items()))
+                del pools[placement[position]][shape][position]
+                pools[destination].setdefault(shape, {})[position] = None
+                _relocate(position, destination, ordered, placement, fold_of, counts, unit_counts, label_counts)
 
 
 def _improve_sizes(

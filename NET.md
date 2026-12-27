@@ -96,11 +96,6 @@ Gate: `scripts/gate.sh` adds the real MMseqs2 suite and end-to-end checks.
    inputs. Replace remaining dynamic output shapes with typed records and narrow
    decoded input before use.
 
-8. **Audit certificate replay does not model producer mode.** With `on_span: drop`,
-   `api.audit` measures the supplied assignment as-is, but `api.verify` requires
-   policy drops as for a generated split. Model the operation in verified certificate
-   data and add an independent replay test before changing drop semantics.
-
 ## Escape log
 
 | Date | Symptom | Root cause | Class | Caught by | Fixed (+siblings) | Class guard | Rung | Time to red | Proved |
@@ -169,6 +164,7 @@ Gate: `scripts/gate.sh` adds the real MMseqs2 suite and end-to-end checks.
 | 2026-12-27 | A bipartite audit could pass with no cold examples on one or both axes | Unknown names fell through to seen and the audit checked only the global fold count | vacuous bipartite partition | inner assignment contract tests | validate allowed names, train and each cold side after exclusions | shared check_bipartite_folds for generation, audit and verification, exercised with malformed and sparse partitions in tests/test_assignment_contract.py | 4 sweep | 2 s | yes: five invalid partitions accepted before, rejected after |
 | 2026-12-27 | Auditing a generated split refused its dropped rows and could accept rows the policy required dropping | Audit and verification loaded assignments separately | divergent assignment validation | inner assignment contract tests | verification reuses audit and checks the same drop budget | tests/test_assignment_contract.py checks mapping, column and file, mandatory drops and extra exclusions | 2 deleted path | 2 s | yes: all three sources rejected legitimate drops before, green after |
 | 2026-12-27 | SplitproofCV rotated cold quadrants into training and returned zero splits before use | Generic complement iteration and a default count were used for new schemes | inconsistent split iteration | inner assignment contract tests | use a fixed training fold for holdouts and bipartite policies and count leave-unit-out on X | tests/test_assignment_contract.py checks indices, counts for a changed table and a missing train fold | 4 sweep | 2 s | yes: three cases red before, green after |
+| 2026-12-27 | The published example failed verification | Its certificate still named 0.1.0 | stale release fixture | example replay test | regenerated the certificate and example reports | tests/test_benchmark.py verifies the shipped CSV and certificate against the current package | 7 regression test; above: the version and computed fields require runtime replay of the single shipped certificate | 2 s | yes: version mismatch on original, green after regeneration |
 
 Runs names what triggers each signal: `compiler`, `hook`, `inner`, `gate`, `release`, `live`, or `scheduled: <scheduler, cadence, where red goes>`.
 

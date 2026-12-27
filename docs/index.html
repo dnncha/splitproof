@@ -221,7 +221,7 @@
         "name": "splitproof",
         "applicationCategory": "DeveloperApplication",
         "operatingSystem": "Linux, macOS, Windows",
-        "softwareVersion": "0.2.1",
+        "softwareVersion": "0.3.0",
         "description": "Build, audit, and re-verify leakage-free train/test splits for biological and chemical datasets, with verifiable JSON certificates and a stdio MCP server.",
         "url": "https://dnncha.github.io/splitproof/",
         "codeRepository": "https://github.com/dnncha/splitproof",
@@ -275,10 +275,10 @@
           },
           {
             "@type": "Question",
-            "name": "What is not implemented in splitproof 0.2.1?",
+            "name": "What is not implemented in splitproof 0.3.0?",
             "acceptedAnswer": {
               "@type": "Answer",
-              "text": "splitproof 0.2.1 does not yet implement 3D structural similarity (such as Foldseek or pocket metrics). Opt-in bridge-entity dropping (--max-drop), an in-memory DataFrame API with SplitproofCV, 2D bipartite interaction splits, imbalanced classification baselines, and a reusable GitHub Action are all supported in 0.2.1."
+              "text": "splitproof 0.3.0 does not yet implement 3D structural similarity (such as Foldseek or pocket metrics). Opt-in bridge-entity dropping (--max-drop), an in-memory DataFrame API with SplitproofCV, 2D bipartite interaction splits, imbalanced classification baselines, and a reusable GitHub Action are all supported in 0.3.0."
             }
           }
         ]
@@ -294,6 +294,7 @@
         <a class="brand" href="#top">splitproof</a>
         <div class="nav-links">
           <a href="#quickstart">Quickstart</a>
+          <a href="#comparison">Compare</a>
           <a href="#proof">Real-Data Proof</a>
           <a href="#how">How It Works</a>
           <a href="#agents">Agents &amp; MCP</a>
@@ -329,6 +330,30 @@ splitproof verify splitproof.cert.json --split split.csv</code></pre>
         On your own CSV, TSV, FASTA, or Parquet dataset, run <code>splitproof init data.csv</code> to draft a starter
         <code>policy.yaml</code>, review the constraints, then run <code>splitproof split policy.yaml</code>.
       </p>
+    </section>
+
+    <section id="comparison">
+      <h2>How well do grouped splitters balance folds?</h2>
+      <p>On 60 held-out generated cases, Splitproof 0.3.0 reduced class drift in 44 cases
+        and tied the previous release in 16. Fold size error stayed the same in every case.</p>
+      <div style="overflow-x:auto">
+        <table>
+          <thead><tr><th>Method</th><th>Mean size error</th><th>Mean class drift</th><th>Cases with leakage</th></tr></thead>
+          <tbody>
+            <tr><td>Splitproof 0.3.0</td><td>0.54%</td><td>3.63%</td><td>0</td></tr>
+            <tr><td>Splitproof 0.2.1</td><td>0.54%</td><td>6.87%</td><td>0</td></tr>
+            <tr><td>GroupKFold</td><td>1.12%</td><td>11.33%</td><td>0</td></tr>
+            <tr><td>StratifiedGroupKFold</td><td>2.61%</td><td>4.08%</td><td>0</td></tr>
+            <tr><td>StratifiedKFold</td><td>0.40%</td><td>0.71%</td><td>60</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p>Lower is better. Size error measures how far fold shares differ from equal sizes.
+        Class drift measures how far each fold’s label mix differs from the dataset, weighted by row count.
+        The last method ignores groups. StratifiedGroupKFold had the lowest class drift among group-aware methods on development.</p>
+      <p><a href="https://github.com/dnncha/splitproof/tree/main/benchmarks">Reproduce the comparison</a>
+        or download the scores for <a href="benchmarks/dev.json">development</a>,
+        <a href="benchmarks/holdout.json">held-out cases</a> and <a href="benchmarks/har.json">UCI activity data</a>.</p>
     </section>
 
     <section id="proof">
@@ -484,7 +509,7 @@ args = ["mcp"]</code></pre>
         Reads CSV, TSV, FASTA, and Parquet (<code>splitproof[parquet]</code>). Only empty or whitespace-only cells are
         missing; literal strings like <code>NA</code>, <code>None</code>, and <code>Null</code> stay valid group names.
       </p>
-      <h3>Not implemented in 0.2.1</h3>
+      <h3>Not implemented in 0.3.0</h3>
       <ul>
         <li>3D structural similarity (Foldseek or pocket similarity)</li>
       </ul>
@@ -505,8 +530,8 @@ args = ["mcp"]</code></pre>
         <dt>How does splitproof handle untrusted certificates?</dt>
         <dd>Backends accept only allowlisted numeric parameters from policies so a certificate cannot pick an executable path. During <code>verify</code>, recorded dataset paths outside the working directory are refused unless <code>--data</code> is passed explicitly, and MCP output paths are confined to the current working directory. Certificates are integrity anchors rather than cryptographic signatures.</dd>
 
-        <dt>What is not implemented in splitproof 0.2.1?</dt>
-        <dd>splitproof 0.2.1 does not yet implement 3D structural similarity (such as Foldseek or pocket metrics). Opt-in bridge-entity dropping (<code>--max-drop</code>), an in-memory DataFrame API with <code>SplitproofCV</code>, 2D bipartite interaction splits, imbalanced classification baselines, and a reusable GitHub Action are all supported in 0.2.1.</dd>
+        <dt>What is not implemented in splitproof 0.3.0?</dt>
+        <dd>splitproof 0.3.0 does not yet implement 3D structural similarity (such as Foldseek or pocket metrics). Opt-in bridge-entity dropping (<code>--max-drop</code>), an in-memory DataFrame API with <code>SplitproofCV</code>, 2D bipartite interaction splits, imbalanced classification baselines, and a reusable GitHub Action are all supported in 0.3.0.</dd>
       </dl>
     </section>
   </main>
@@ -522,7 +547,7 @@ args = ["mcp"]</code></pre>
         <a href="https://github.com/dnncha/splitproof/blob/main/CHANGELOG.md">Changelog</a>
         <a href="https://github.com/dnncha/splitproof/blob/main/LICENSE">Apache-2.0</a>
       </div>
-      <div>splitproof v0.2.1 &middot; A <a href="https://bunsen.science/">Bunsen</a> tool &middot; Last updated: 27 December 2026</div>
+      <div>splitproof v0.3.0 &middot; A <a href="https://bunsen.science/">Bunsen</a> tool &middot; Last updated: 27 December 2026</div>
     </div>
   </footer>
 </body>

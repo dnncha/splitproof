@@ -6,6 +6,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 Policy schema (`splitproof: 1`) and certificate schema (`schema: 1`) are versioned
 and may evolve before `1.0.0`.
 
+## [0.3.0] - 2026-12-27
+
+- Added a reproducible grouped cross-validation benchmark with three scikit-learn comparisons, an exhaustive small-case size oracle, UCI activity counts and per-case regression checks.
+- Improved class balance by exchanging whole groups with equal combined row counts after size repair. Assignments may change for labelled inputs. Verify older certificates with their original release.
+- Refreshed the bundled example certificate and reports and added a replay test.
+
 ## [0.2.1] - 2026-12-27
 
 ### Fixed

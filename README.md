@@ -30,6 +30,18 @@ the dataset's ID column name, followed by `fold`, `split`, or `set`.
 
 On your own CSV, TSV, FASTA, or Parquet file, run `splitproof init data.csv` to draft a starter `policy.yaml`, review and edit the constraints, then run `splitproof split policy.yaml`. Install chemistry backends with `pip install '.[chem]'` (RDKit) and Parquet support with `pip install '.[parquet]'`.
 
+## Compare grouped splitters
+
+On 60 held-out generated cases, 0.3.0 cut mean class drift from 6.87% to 3.63%
+with identical size error on every case and zero shared groups. StratifiedGroupKFold
+averaged 4.08% drift on those cases and beat Splitproof on the development average.
+[See the independent scorer, UCI results and per-case data](benchmarks/README.md).
+
+```sh
+python -m pip install -e '.[benchmark]'
+bash benchmarks/compare.sh dev --save dev.json
+```
+
 ## What splitproof found on public benchmarks
 
 Measured on 24 November 2026 across six MoleculeNet datasets and every reviewed human protein in UniProt ([full tables and reproduction script](docs/real-data.md)):
@@ -166,7 +178,7 @@ Any row with an absent or unparsable key value also downgrades a clean status to
 
 **Unbinding constraints fail instead of passing.** If zero rows carry a usable value for a similarity, group, or date key, `splitproof` raises `CONSTRAINT_VACUOUS`. (RDKit 2026.09's `MurckoDecompose` raises on every molecule; an early build swallowed that into "no scaffolds" and reported `satisfied`, which led to this guard.)
 
-**Fractions first, impossible splits refused.** Fold sizes take priority and label stratification breaks exact ties, so `splitproof` reports fold drift transparently. When a single homology component is too large to fit in any fold, it refuses with `GIANT_UNIT` and points you to `splitproof units`, `leave-unit-out`, or `--tolerance`.
+**Fractions first, impossible splits refused.** Fold sizes take priority and label repair exchanges whole units of equal combined size, so `splitproof` reports fold drift transparently. When a single homology component is too large to fit in any fold, it refuses with `GIANT_UNIT` and points you to `splitproof units`, `leave-unit-out`, or `--tolerance`.
 
 ## Diagnostics
 
@@ -396,7 +408,7 @@ and `%7C`. Regenerate certificates that recorded crossing counts under the old a
 
 Verification compares the Splitproof version as well as the measurements. Use the original release for historical certificates, or re-audit the assignment to issue a fresh certificate.
 
-v0.2.1 ([CHANGELOG.md](CHANGELOG.md)). Policy schema (`splitproof: 1`) and certificate schema (`schema: 1`) are versioned and may evolve before `1.0`.
+v0.3.0 ([CHANGELOG.md](CHANGELOG.md)). Policy schema (`splitproof: 1`) and certificate schema (`schema: 1`) are versioned and may evolve before `1.0`.
 
 - Citation metadata: [CITATION.cff](CITATION.cff)
 - Security and threat model: [SECURITY.md](SECURITY.md)
