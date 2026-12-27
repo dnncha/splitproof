@@ -53,8 +53,21 @@ def test_allocator_matches_independent_group_contract():
 def test_published_example_replays():
     from pathlib import Path
 
+    import scipy
+    from splitproof import cert
+
     root = Path(__file__).resolve().parents[1] / "examples"
-    result = verify(root / "proteins.cert.json", split_path=root / "proteins.split.csv", data_path=root / "proteins.csv")
+    source = cert.read(root / "proteins.cert.json")
+    inputs = {"split_path": root / "proteins.split.csv", "data_path": root / "proteins.csv"}
+    result = verify(source, **inputs)
+    backend = source["units"]["similarity"]["sequence:kmer_jaccard@0.4"]
+    installed = f"scipy-{scipy.__version__}"
+    if backend["backend_version"] != installed:
+        failures = [check for check in result.checks if not check["ok"]]
+        assert len(failures) == 1 and not result.ok, failures
+        assert failures[0]["difference"].startswith("units.similarity.sequence:kmer_jaccard@0.4.backend_version:")
+        backend["backend_version"] = installed
+        result = verify(source, **inputs)
     assert result.ok, [check for check in result.checks if not check["ok"]]
 
 

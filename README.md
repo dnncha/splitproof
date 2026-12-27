@@ -406,7 +406,7 @@ Not yet implemented (tracked in [NET.md](NET.md)):
 Crossing counts separate fold names with `|` and encode literal `%` and `|` in names as `%25`
 and `%7C`. Regenerate certificates that recorded crossing counts under the old ambiguous keys.
 
-Verification compares the Splitproof version as well as the measurements. Use the original release for historical certificates, or re-audit the assignment to issue a fresh certificate.
+Verification compares Splitproof and backend versions as well as the measurements. The checked-in example certificate uses Splitproof 0.3.0 and SciPy 1.18.1. The quickstart creates a certificate with your installed versions. Use the original release for historical certificates, or re-audit the assignment to issue a fresh certificate.
 
 v0.3.0 ([CHANGELOG.md](CHANGELOG.md)). Policy schema (`splitproof: 1`) and certificate schema (`schema: 1`) are versioned and may evolve before `1.0`.
 
