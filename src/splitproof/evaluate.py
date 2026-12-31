@@ -142,29 +142,35 @@ def _check_similarity(
 ) -> ConstraintReport:
     identifier = _constraint_id(constraint)
     result = graph.similarity.get(identifier)
+    if result is None:
+        raise VacuousConstraint(
+            f"constraint '{identifier}' bound no row in any fold because similarity was not computed",
+            remedy="Compute similarity before calling evaluate.check.",
+            details={"constraint": identifier, "unbound": 0},
+        )
     fold_of = assignment.fold_of
-    if result is not None and result.groups is not None:
+    if result.groups is not None:
         total, count, worst, worst_examples, by_pair = _crossing_classes(result.groups, data, assignment)
     else:
         count, worst, worst_examples, by_pair = _crossing(result, data, assignment)
-        total = len(result.pairs) if result else 0
+        total = len(result.pairs)
+    unparsable = len(result.unparsable)
+    absent = len(result.missing) - unparsable
     measured = {
         "pairs_at_or_above_threshold": total,
         "cross_fold_pairs_at_or_above_threshold": count,
         "cross_fold_pairs_by_fold_pair": by_pair,
         "max_cross_fold_similarity": round(worst, 6) if worst is not None else None,
-        "values_absent": (len(result.missing) - len(result.unparsable)) if result else 0,
-        "values_unparsable": len(result.unparsable) if result else 0,
-        "exactness": result.exactness if result else "unknown",
-        "backend": result.backend if result else "unknown",
+        "values_absent": absent,
+        "values_unparsable": unparsable,
+        "exactness": result.exactness,
+        "backend": result.backend,
     }
-    unparsable = len(result.unparsable) if result else 0
-    absent = (len(result.missing) - unparsable) if result else 0
-    unusable = set(result.missing) if result else set(range(len(data)))
+    unusable = set(result.missing)
     in_folds = [index for index, fold in fold_of.items() if fold != DROPPED]
     coverage = Coverage(
         violations=count,
-        exhaustive=result is not None and result.exactness == EXACT and not unparsable,
+        exhaustive=result.exactness == EXACT and not unparsable,
         bound=sum(1 for index in in_folds if index not in unusable),
         unbound=absent,
     )
@@ -178,7 +184,7 @@ def _check_similarity(
         }
         for left, right, sim in worst_examples
     ]
-    notes = list(result.notes) if result else ["similarity was not computed"]
+    notes = list(result.notes)
     if unparsable and not count:
         notes.append(
             f"{unparsable} values could not be parsed by this backend, so they were compared "
