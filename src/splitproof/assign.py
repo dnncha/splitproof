@@ -145,7 +145,7 @@ def assign_bipartite(
 
     first_folds, second_folds = axis_assignments[0].fold_of, axis_assignments[1].fold_of
     fold_of: Dict[int, str] = {}
-    counts: Dict[str, int] = {}
+    quadrants: set[str] = set()
     dropped: List[int] = []
     for i in range(len(data)):
         a_fold = first_folds.get(i, DROPPED)
@@ -163,8 +163,8 @@ def assign_bipartite(
         else:
             quadrant = "double_cold"
         fold_of[i] = quadrant
-        counts[quadrant] = counts.get(quadrant, 0) + 1
-    active_folds = sorted(counts, key=fold_order)
+        quadrants.add(quadrant)
+    active_folds = sorted(quadrants, key=fold_order)
     check_bipartite_folds(policy, active_folds, generated=True)
     return Assignment(fold_of=fold_of, folds=active_folds, stats=[], dropped=dropped)
 
@@ -184,7 +184,7 @@ def assign(policy: Policy, graph: UnitGraph, *, tolerance: float = 0.1) -> Assig
     pinned = [unit for unit in graph.units if unit.pinned]
     floating = [unit for unit in graph.units if not unit.pinned]
 
-    for unit in sorted(pinned, key=lambda u: (-u.size, _tiebreak(policy.seed, u))):
+    for unit in pinned:
         _place(unit, str(unit.pinned), fold_of, counts, unit_counts, label_counts)
 
     if floating:
@@ -575,16 +575,12 @@ def _improve_labels(
         return {label: label_counts[name].get(label, 0) / target - share for label, share in shares.items()}
 
     def lean(shape: LabelShape, direction: Dict[str, float]) -> float:
-        return sum(amount * direction.get(label, 0.0) for label, amount in shape)
+        return sum(amount * direction[label] for label, amount in shape)
 
     def swap(out_position: int, in_position: int) -> None:
         source, destination = placement[out_position], placement[in_position]
         for position in (out_position, in_position):
-            members = pools[placement[position]][ordered[position].size][shape_of(position)]
-            if members[-1] == position:
-                members.pop()
-            else:
-                members.remove(position)
+            pools[placement[position]][ordered[position].size][shape_of(position)].pop()
         _relocate(out_position, destination, ordered, placement, fold_of, counts, unit_counts, label_counts)
         _relocate(in_position, source, ordered, placement, fold_of, counts, unit_counts, label_counts)
         store(out_position)
@@ -593,8 +589,8 @@ def _improve_labels(
     def candidate(first: str, second: str, size: int) -> Optional[Tuple[int, int]]:
         over_first, over_second = surplus(first), surplus(second)
         direction = {label: over_first[label] - over_second[label] for label in shares}
-        leaving = [shape for shape, members in pools[first].get(size, {}).items() if members]
-        arriving = [shape for shape, members in pools[second].get(size, {}).items() if members]
+        leaving = [shape for shape, members in pools[first][size].items() if members]
+        arriving = [shape for shape, members in pools[second][size].items() if members]
         if not leaving or not arriving:
             return None
         out_shape = max(leaving, key=lambda shape: (lean(shape, direction), shape))
